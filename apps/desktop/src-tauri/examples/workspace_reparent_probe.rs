@@ -45,6 +45,7 @@ async fn probe_tick(
     sequence: u32,
     draft: String,
 ) -> Result<(), String> {
+    println!("IPC tick {sequence}");
     let result = (|| {
         let mut progress = state.progress.lock().map_err(|e| e.to_string())?;
         if let Some(original) = &progress.boot {
@@ -112,11 +113,26 @@ fn create_fixture(app: &AppHandle) -> tauri::Result<()> {
         .inner_size(680.0, 440.0)
         .position(220.0, 160.0)
         .build()?;
-    source.add_child(
-        WebviewBuilder::new(VIEW, WebviewUrl::App("index.html".into())),
+    println!("Native fixture windows created");
+    let view = source.add_child(
+        WebviewBuilder::new(VIEW, WebviewUrl::App("index.html".into()))
+            .on_page_load(|webview, payload| {
+                println!("Page {:?}: {}", payload.event(), payload.url());
+                if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                    // The fixture runs via eval as well as the embedded JS path.
+                    // The JS guard ensures only one counter is ever started.
+                    if let Err(error) = webview.eval(include_str!("../probe-web/probe.js")) {
+                        eprintln!("Fixture script evaluation failed: {error}");
+                    }
+                }
+            }),
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(680.0, 440.0),
     )?;
+    println!("Child webview created: {}", view.label());
+    view.show()?;
+    source.show()?;
+    source.set_focus()?;
     Ok(())
 }
 
@@ -127,6 +143,12 @@ fn main() {
         .setup(|app| {
             // Creation must not block the platform's synchronous window event.
             let handle = app.handle().clone();
+            if handle.asset_resolver().get("index.html".into()).is_none()
+                || handle.asset_resolver().get("probe.js".into()).is_none()
+            {
+                return Err("Embedded probe assets are missing".into());
+            }
+            println!("Embedded assets verified");
             let watchdog = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(45));

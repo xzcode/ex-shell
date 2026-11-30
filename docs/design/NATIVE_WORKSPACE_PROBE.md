@@ -9,3 +9,5 @@ Build the normal UI assets first (npm ci and npm run build under apps/desktop), 
 The dedicated Linux workflow runs the real GTK/WebKit path under Xvfb (X11). It does not prove Windows WebView2, macOS WKWebView, Wayland, focus/clipboard behavior, xterm parsing, session ownership, or production overlay geometry. Those still need dedicated native validation and actual workbench integration. Keep unstable multiwebview APIs out of the default build until the platform evidence supports the chosen architecture.
 
 API reference: https://docs.rs/tauri/latest/tauri/webview/struct.Webview.html#method.reparent and https://docs.rs/tauri/latest/tauri/window/struct.Window.html#method.add_child
+
+The first Linux attempt compiled successfully but timed out before the first observed IPC tick. The second iteration explicitly embeds the custom protocol assets, logs native window creation, page-load milestones and received IPC ticks, and uses the same fixture on the three hosted desktop runner platforms. Linux uses Xvfb with a window manager. A failed runner GUI environment is not evidence of application-level support or failure until the relevant event is observed.

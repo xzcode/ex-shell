@@ -9,7 +9,19 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'",
+      "capabilities": [
+        {
+          "identifier": "workspace-probe",
+          "description": "Only the isolated fixture renderer",
+          "webviews": [
+            "probe-view"
+          ],
+          "permissions": [
+            "core:default"
+          ]
+        }
+      ]
     }
   },
   "bundle": {

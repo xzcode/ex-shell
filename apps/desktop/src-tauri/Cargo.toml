@@ -12,7 +12,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 # Opt-in only: this example is not part of the production desktop build.
-native-workspace-probe = ["tauri/unstable"]
+native-workspace-probe = ["tauri/unstable", "tauri/custom-protocol"]
 
 [[example]]
 name = "workspace_reparent_probe"
