@@ -3351,3 +3351,29 @@ thead { background: var(--surface-table-head); }
 
 /* Session-scoped Docker views share the same bottom-panel geometry. */
 .persistent-docker-panel { flex: 1; min-height: 0; height: 100%; flex-direction: column; }
+
+/* Desktop chrome is not document text. Keep actual input and explicit
+   copy surfaces selectable, and leave xterm/Monaco's own selection intact. */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+button, button *, label, label > span,
+.titlebar, .titlebar *, .session-tab, .session-tab *,
+.panel-tabs, .panel-tabs *, .panel-toolbar, .section-heading, .section-heading *,
+.monitor-card h4, .monitor-card dt, .monitor-metric-heading > span,
+.monitor-chart-y, .monitor-chart-x, .monitor-chart-unit,
+.monitor-footer, .monitor-subtitle, .panel-foot, .statusbar,
+.modal-header, .modal-header *, th, th *, .host-manager-groups,
+.host-manager-groups *, .folder-tree-row, .folder-tree-row * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="file"]),
+textarea, [contenteditable="true"], pre, .selectable-text,
+.terminal-view, .monaco-editor, .logs-output,
+.error-box > span, .toast > span, .monitor-card dd,
+.monitor-load, .monitor-uptime, .monitor-metric-heading > strong {
+  -webkit-user-select: text;
+  user-select: text;
+}

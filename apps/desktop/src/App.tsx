@@ -138,7 +138,7 @@ export default function App() {
   const [monitorMode, setMonitorMode] = useState<"docked" | "opening" | "detached" | "docking">("docked");
   const [palette, setPalette] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
-  const [panel, setPanel] = useState("files");
+  const [panelsBySession, setPanelsBySession] = useState<Record<string, string>>({});
   const [connecting, setConnecting] = useState<Set<string>>(new Set());
   const [trust, setTrust] = useState<{
     host: Host;
@@ -168,6 +168,19 @@ export default function App() {
   const reconnectControllers = useRef(new Map<string, AbortController>());
   const sessionSequence = useRef(new Map<string, number>());
   const active = sessions.find((s) => s.id === activeId) || null;
+  const panelKey = active?.id ?? "__empty";
+  const panel = panelsBySession[panelKey] ?? "files";
+  function setPanel(next: string) {
+    setPanelsBySession(previous => ({ ...previous, [panelKey]: next }));
+  }
+  useEffect(() => {
+    const live = new Set(sessions.map(session => session.id));
+    live.add("__empty");
+    setPanelsBySession(previous => {
+      const entries = Object.entries(previous).filter(([id]) => live.has(id));
+      return entries.length === Object.keys(previous).length ? previous : Object.fromEntries(entries);
+    });
+  }, [sessions]);
   // Keep exactly one mounted workspace per live session, like TerminalView.
   // The placeholder has a separate key and never owns remote state.
   const panelSessions: (Session | null)[] = active ? sessions : [...sessions, null];

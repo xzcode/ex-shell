@@ -31,7 +31,10 @@ impl MonitorContext {
         if !shell_ex_core::models::is_supported_theme(&self.theme)
             || !["zh-CN", "en"].contains(&self.language.as_str())
             || !(2..=60).contains(&self.monitor_interval)
-            || self.session_ids.iter().any(|id| id.is_empty() || id.len() > 128)
+            || self
+                .session_ids
+                .iter()
+                .any(|id| id.is_empty() || id.len() > 128)
             || self
                 .session
                 .as_ref()
