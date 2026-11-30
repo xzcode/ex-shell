@@ -1,5 +1,7 @@
 # Shell EX
 
+<img src="assets/ex-brand/icon.png" width="80" height="80" alt="Shell EX logo" />
+
 [English](README.md) | **简体中文**
 
 跨平台 SSH 桌面工作台，在同一个窗口管理服务器、终端、远程文件、传输及系统监控。

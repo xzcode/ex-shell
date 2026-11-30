@@ -1,0 +1,44 @@
+{
+  "brand_version": "1.0",
+  "revision": "v1.0.0-rollout.1",
+  "repository": "xzcode/ex-brand",
+  "commit": "7086bb1e6c74a72b023703cd52630376118e7777",
+  "product": "shell-ex",
+  "native_sha256": "37b4a2cab24e202c0245551e69f328a930c3167d78f3c1c8f1088a7ce67ddaf9",
+  "quality": "approved source-derived raster exports; not native HD",
+  "files": {
+    "assets/ex-brand/icon.png": {
+      "sha256": "37b4a2cab24e202c0245551e69f328a930c3167d78f3c1c8f1088a7ce67ddaf9",
+      "source": "icons/shell-ex/native.png"
+    },
+    "apps/desktop/src-tauri/icons/32x32.png": {
+      "sha256": "b544604baafad727ba1e94794fbfa289fef6c311a9f47890fe74707771490d30",
+      "source": "icons/shell-ex/32.png"
+    },
+    "apps/desktop/src-tauri/icons/128x128.png": {
+      "sha256": "8ba93e8b014128fabb29f62929c09cdfcf8cb73e31e19124faf67003c6f8ea58",
+      "source": "icons/shell-ex/128.png"
+    },
+    "apps/desktop/src-tauri/icons/128x128@2x.png": {
+      "sha256": "3c3fb05861a05b4079b1ba4fe074a9d4a9e9d3df61f1f683b5f3cc71db06d2d0",
+      "source": "icons/shell-ex/256.png"
+    },
+    "apps/desktop/src-tauri/icons/icon.ico": {
+      "sha256": "cf7ee5a99e7e53084fcfd85f080d4ccfed5a15211b95c28b3fdd76b42b4f3750",
+      "source": "icons/shell-ex/icon.ico"
+    },
+    "apps/desktop/src-tauri/icons/icon.icns": {
+      "sha256": "d8cc5d64fffcb606af579566ebddd680cc45fc43f21a101c523c29963d815255",
+      "source": "icons/shell-ex/icon.icns"
+    },
+    "apps/desktop/src-tauri/icons/icon.png": {
+      "sha256": "67f5e8bdfe19601c0f0a0d6f897ba6d457302d981452803b2cb5a4c5b3c21276",
+      "source": "icons/shell-ex/512.png"
+    },
+    "apps/desktop/public/ex-brand.png": {
+      "sha256": "37b4a2cab24e202c0245551e69f328a930c3167d78f3c1c8f1088a7ce67ddaf9",
+      "source": "icons/shell-ex/native.png"
+    }
+  },
+  "notes": "All product logos use the same locked artwork. Existing system status/notification glyphs are not product logos."
+}
