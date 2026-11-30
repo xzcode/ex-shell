@@ -86,17 +86,25 @@ async fn wait_for(
     view: &Webview,
     predicate: impl Fn(&serde_json::Value) -> bool,
 ) -> Result<serde_json::Value, String> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(12);
+    let deadline = std::time::Instant::now() + Duration::from_secs(18);
     loop {
-        let result = evaluate(view, "window.__shellExProbeReport ? window.__shellExProbeReport() : ({ready:false, url:location.href, title:document.title, bridge:typeof window.__TAURI_INTERNALS__, body:document.body?.innerText?.slice(0,300)})").await?;
-        if result.get("error").is_some_and(|value| !value.is_null()) {
-            return Err(format!("Renderer reported an error: {result}"));
-        }
-        if predicate(&result) {
-            return Ok(result);
-        }
+        // A child can exist before its document/process is ready. The runtime
+        // may drop an evaluation callback during that startup interval.
+        let result = evaluate(view, "window.__shellExProbeReport ? window.__shellExProbeReport() : ({ready:false, url:location.href, title:document.title, bridge:typeof window.__TAURI_INTERNALS__, body:document.body?.innerText?.slice(0,300)})").await;
+        let diagnostic = match result {
+            Ok(value) => {
+                if value.get("error").is_some_and(|value| !value.is_null()) {
+                    return Err(format!("Renderer reported an error: {value}"));
+                }
+                if predicate(&value) {
+                    return Ok(value);
+                }
+                value.to_string()
+            }
+            Err(error) => format!("Evaluation not ready: {error}"),
+        };
         if std::time::Instant::now() >= deadline {
-            return Err(format!("Renderer did not reach expected state: {result}"));
+            return Err(format!("Renderer did not reach expected state: {diagnostic}"));
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
