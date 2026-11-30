@@ -104,7 +104,9 @@ async fn wait_for(
             Err(error) => format!("Evaluation not ready: {error}"),
         };
         if std::time::Instant::now() >= deadline {
-            return Err(format!("Renderer did not reach expected state: {diagnostic}"));
+            return Err(format!(
+                "Renderer did not reach expected state: {diagnostic}"
+            ));
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
