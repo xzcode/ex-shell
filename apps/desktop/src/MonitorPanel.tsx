@@ -37,9 +37,9 @@ function duration(seconds: number): string {
   const m = Math.floor(seconds % 3600 / 60);
   return d + tr("天 ") + h + tr("时 ") + m + tr("分");
 }
-function MetricCard({ icon, label, percent, detail, status = "normal" }: {
+function MetricCard({ icon, label, percent, detail, available, status = "normal" }: {
   icon: ReactNode; label: string; percent: number | null;
-  detail: string; status?: "normal" | "warn" | "danger";
+  detail: string; available?: number | null; status?: "normal" | "warn" | "danger";
 }) {
   return (
     <div className="monitor-metric-card">
@@ -47,7 +47,13 @@ function MetricCard({ icon, label, percent, detail, status = "normal" }: {
       <div className="monitor-bar" aria-label={label + tr("使用率")}><span
         className={"monitor-bar-fill " + status}
         style={{ width: (percent ?? 0) + "%" }} /></div>
-      <small>{detail}</small>
+      <small title={detail}>{detail}</small>
+      {available !== undefined && (
+        <div className="monitor-capacity-available" title={tr("剩余可用") + ": " + (available == null ? "—" : bytes(available))}>
+          <span>{tr("剩余可用")}</span>
+          <strong data-capacity="available">{available == null ? "—" : bytes(available)}</strong>
+        </div>
+      )}
     </div>
   );
 }
@@ -245,6 +251,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
               status={swap != null && swap >= 85 ? "warn" : "normal"} />
             <MetricCard icon={<HardDrive size={13} />} label={tr("根文件系统")} percent={rootDisk}
               detail={rootMount ? bytes(rootMount.used) + " / " + bytes(rootMount.total) + " · " + (rootMount.fsType || "—") : "—"}
+              available={rootMount?.available ?? null}
               status={rootDisk != null && rootDisk >= 90 ? "danger" : rootDisk != null && rootDisk >= 80 ? "warn" : "normal"} />
           </div>
           <section className="monitor-card">

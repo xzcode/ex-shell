@@ -831,5 +831,8 @@ export const en: Readonly<Record<string, string>> = {
   "授权": "Authorize",
   "sudo authentication failed or the server does not permit elevated SFTP": "sudo authentication failed or the server does not permit elevated SFTP",
   "Enter a nonempty sudo password without line breaks": "Enter a nonempty sudo password without line breaks",
-  "Elevated archive creation failed; check sudo authorization for /usr/bin/tar and the selected files": "Elevated archive creation failed; check sudo authorization for /usr/bin/tar and the selected files"
+  "Elevated archive creation failed; check sudo authorization for /usr/bin/tar and the selected files": "Elevated archive creation failed; check sudo authorization for /usr/bin/tar and the selected files",
+  "剩余可用": "Available",
+  "剩余可用 / 总量": "Available / Total",
+  "总容量": "Total"
 };

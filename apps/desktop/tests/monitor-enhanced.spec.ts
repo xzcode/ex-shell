@@ -3,9 +3,9 @@ import { filterMounts, sortProcesses, appendDiskHistory } from "../src/monitorMo
 import type { DiskMount, DiskIo, ProcessInfo } from "../src/types";
 
 const mounts: DiskMount[] = [
-  { path: "/", source: "/dev/vda1", fsType: "xfs", category: "local", deviceId: "252:1", duplicate: false, total: 10000, used: 3000, available: 7000 },
-  { path: "/bind", source: "/dev/vda1", fsType: "xfs", category: "local", deviceId: "252:1", duplicate: true, total: 10000, used: 3000, available: 7000 },
-  { path: "/container", source: "overlay", fsType: "overlay", category: "virtual", duplicate: false, total: 10000, used: 3000, available: 7000 },
+  { path: "/", source: "/dev/vda1", fsType: "xfs", category: "local", deviceId: "252:1", duplicate: false, total: 10000, used: 3000, available: 6500 },
+  { path: "/bind", source: "/dev/vda1", fsType: "xfs", category: "local", deviceId: "252:1", duplicate: true, total: 10000, used: 3000, available: 6500 },
+  { path: "/container", source: "overlay", fsType: "overlay", category: "virtual", duplicate: false, total: 10000, used: 3000, available: 6500 },
   { path: "/run", source: "tmpfs", fsType: "tmpfs", category: "virtual", duplicate: false, total: 2000, used: 20, available: 1980 },
   { path: "/nas", source: "nas:/data", fsType: "nfs4", category: "network", duplicate: false, total: 50000, used: 10000, available: 40000 },
 ];
@@ -69,6 +69,15 @@ test("detached monitor displays storage types, per-device I/O, CPU/RSS sorts and
   const storage=panel.locator(".storage-monitor");
   const rows=storage.locator("tbody tr");
   await expect(rows).toHaveCount(2);
+  // Use the actual df available field, not total minus used (reserved blocks).
+  const root = panel.locator(".monitor-metric-card").filter({hasText: "根文件系统"});
+  await expect(root.locator('[data-capacity="available"]')).toHaveText("6 KB");
+  await expect(root).toContainText("31.6%");
+  await expect(root.locator(".monitor-capacity-available")).toHaveCSS("user-select", "none");
+  await expect(rows.first().locator('[data-capacity="available"]')).toHaveText("6 KB");
+  await expect(rows.first().locator('[data-capacity="total"]')).toHaveText("总容量 10 KB");
+  await expect(rows.first().locator('[data-capacity="used"]')).toHaveText("3 KB");
+  await expect(rows.last().locator('[data-capacity="available"]')).toHaveText("39 KB");
   await expect(storage).toContainText("/dev/vda1");
   await expect(storage).toContainText("nfs4");
   await expect(storage).not.toContainText("overlay");

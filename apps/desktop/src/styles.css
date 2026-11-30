@@ -3377,3 +3377,15 @@ textarea, [contenteditable="true"], pre, .selectable-text,
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* Explicit available capacity is a separate, nonselectable metric.
+   Wrap the label on narrow panes rather than clipping the numeric value. */
+.monitor-capacity-available {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 3px 6px; margin-top: 7px; font-size: 10px; color: var(--secondary);
+  -webkit-user-select: none; user-select: none;
+}
+.monitor-capacity-available > strong { color: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.monitor-mount-capacity > strong, .monitor-mount-capacity > small, .monitor-mount-used { display: block; font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.monitor-mount-capacity > strong { color: var(--text); font-weight: 600; }
+.monitor-mount-capacity > small, .monitor-mount-used { color: var(--muted); margin-top: 3px; }

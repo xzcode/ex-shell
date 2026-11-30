@@ -1,0 +1,3 @@
+# Remaining filesystem capacity
+
+The root-filesystem metric explicitly displays available capacity beneath its used/total summary. The storage table displays available capacity as the primary number and total capacity below it, with used capacity and usage percentage in the existing Used column. Preserve the original table ID, column order and saved widths. Values are sourced from the existing filesystem telemetry `available` field (df), not total minus used, because reserved blocks can differ. Missing/invalid data is displayed as an em dash, not zero. The capacity label follows the active locale. Both docked and detached monitor windows use the same components.
