@@ -93,19 +93,15 @@ test("seven workspace themes have matching previews, differentiated regions, rea
       expect(contrast(result.muted, surface), id + " muted text on " + surface).toBeGreaterThanOrEqual(4.5);
     }
     expect(contrast(result.primary, result.primaryFg), id + " primary button").toBeGreaterThanOrEqual(4.5);
-    const expectedFills = {"graphite":["#8dd7b4","#e4c492","#f1a8af"],"black":["#97dcb4","#e4c28a","#f1a9a9"],"gray":["#a9e2ba","#f1d4a0","#f8b7b7"],"aurora":["#94d8ba","#e7cc9d","#efaba5"],"soft-white":["#27664a","#795617","#9f3a43"],"mist":["#286d56","#7a5b21","#a4414e"],"light":["#256e55","#78561e","#a53b4e"]};
+    const previousFills = {"graphite":["#8dd7b4","#e4c492","#f1a8af"],"black":["#97dcb4","#e4c28a","#f1a9a9"],"gray":["#a9e2ba","#f1d4a0","#f8b7b7"],"aurora":["#94d8ba","#e7cc9d","#efaba5"],"soft-white":["#27664a","#795617","#9f3a43"],"mist":["#286d56","#7a5b21","#a4414e"],"light":["#256e55","#78561e","#a53b4e"]};
+    const expectedFills = {"graphite":["#85caa9","#d6b889","#e7a1a8"],"black":["#8ecfa9","#d6b682","#e39f9f"],"gray":["#9fd4af","#e3c796","#f3b3b3"],"aurora":["#8bcbaf","#d9c094","#eaa8a2"],"soft-white":["#256046","#725116","#95373f"],"mist":["#266651","#73561f","#9a3d49"],"light":["#236750","#71511c","#9b3749"]};
     expect(result.monitorFills.map(item => item.hex)).toEqual(expectedFills[id]);
-    for (const item of result.monitorFills) {
+    for (const [index, item] of result.monitorFills.entries()) {
       expect(item.fill).toBe(item.expected);
       const rgb = result.monitorTrack.slice(1).match(/.{2}/g)!.map(h => parseInt(h, 16));
       expect(item.track).toBe("rgb(" + rgb.join(", ") + ")");
-      expect(luminance(item.hex)).toBeGreaterThanOrEqual(luminance(item.original));
-      if (id === "soft-white") {
-        // Preserve the existing darker fill on this particularly light track.
-        expect(item.hex).toBe(item.original);
-      } else {
-        expect(contrast(item.hex, result.monitorTrack)).toBeGreaterThanOrEqual(3);
-      }
+      expect(luminance(item.hex)).toBeLessThan(luminance(previousFills[id][index]));
+      expect(contrast(item.hex, result.monitorTrack)).toBeGreaterThanOrEqual(3);
     }
     if (id === "gray" || id === "soft-white") {
       await page.screenshot({ path: info.outputPath("workbench-" + id + ".png") });
