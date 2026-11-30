@@ -61,7 +61,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
         area: area(content.current), strip: area(strip),
         tabs: Array.from(strip.querySelectorAll<HTMLElement>("[data-session-tab-id]"))
           .map(el => ({id: el.dataset.sessionTabId!, area: area(el)})),
-        blocked: !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay"),
+        blocked: !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay, .palette"),
       };
       const signature = JSON.stringify(layout);
       if (signature === last) return;
@@ -179,6 +179,7 @@ export function NativeSessionWorkspace() {
     void sync();
     const reportDirty = () => void api("workspace_native_dirty", { dirty: hasDirtyDrafts() }).catch(() => {});
     const unsubscribe = subscribeDirtyDrafts(reportDirty);
+    reportDirty();
     return () => {
       disposed = true; clearTimeout(timer); clearTimeout(toastTimer.current); unsubscribe();
     };

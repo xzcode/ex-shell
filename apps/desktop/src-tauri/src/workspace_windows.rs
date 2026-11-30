@@ -30,6 +30,16 @@ fn failure(message: impl Into<String>) -> AppError {
 fn native_error(error: tauri::Error) -> AppError {
     failure(error.to_string())
 }
+fn windows_in_restore_order(registry: &Registry) -> Vec<String> {
+    let mut windows: Vec<_> = registry.groups.iter().collect();
+    windows.sort_by(|a, b| (a.0 != MAIN).cmp(&(b.0 != MAIN)).then(a.0.cmp(b.0)));
+    windows
+        .into_iter()
+        .flat_map(|(_, group)| group.tabs.iter())
+        .filter_map(|id| registry.routes.get(id)?.info.as_ref()?.host_id.clone())
+        .collect()
+}
+
 fn view_label(id: &str) -> String {
     format!("{VIEW_PREFIX}{id}")
 }
@@ -93,6 +103,7 @@ struct Group {
     layout: Option<Layout>,
     title: String,
     connecting: usize,
+    error: Option<String>,
 }
 impl Group {
     fn new(title: String) -> Self {
@@ -102,6 +113,7 @@ impl Group {
             layout: None,
             title,
             connecting: 0,
+            error: None,
         }
     }
     fn remove(&mut self, id: &str) {
@@ -139,6 +151,8 @@ struct Route {
     pending: VecDeque<TerminalEvent>,
     pending_bytes: usize,
     failed: bool,
+    bound: bool,
+    dirty: bool,
     created: Instant,
     sudo: HashSet<String>,
     plans: HashSet<String>,
@@ -155,6 +169,8 @@ impl Route {
             pending: VecDeque::new(),
             pending_bytes: 0,
             failed: false,
+            bound: false,
+            dirty: false,
             created: Instant::now(),
             sudo: HashSet::new(),
             plans: HashSet::new(),
@@ -216,6 +232,7 @@ impl Route {
 struct Registry {
     groups: HashMap<String, Group>,
     routes: HashMap<String, Route>,
+    retired: HashSet<String>,
     revision: u64,
     next_window: u64,
 }
@@ -224,6 +241,7 @@ impl Default for Registry {
         Self {
             groups: HashMap::from([(MAIN.into(), Group::new("Shell EX".into()))]),
             routes: HashMap::new(),
+            retired: HashSet::new(),
             revision: 0,
             next_window: 1,
         }
@@ -245,6 +263,8 @@ pub struct WindowSnapshot {
     active_id: Option<String>,
     windows: Vec<WindowSummary>,
     total_sessions: usize,
+    global_host_ids: Vec<String>,
+    window_error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -299,6 +319,8 @@ impl NativeWorkspaces {
                 .values()
                 .filter(|route| route.info.is_some())
                 .count(),
+            global_host_ids: windows_in_restore_order(&r),
+            window_error: group.error.clone(),
         })
     }
     fn session_for_view<'a>(r: &'a Registry, label: &str) -> Option<(&'a str, &'a Route)> {
@@ -331,6 +353,7 @@ impl NativeWorkspaces {
         if route.window != label || route.local != local || route.failed {
             return Err(failure("Terminal delivery could not be registered"));
         }
+        route.bound = true;
         Ok(())
     }
     pub fn event_sink(
@@ -363,8 +386,22 @@ impl NativeWorkspaces {
                 // mounted session or a pending active connection.
                 registry.routes.retain(|_, route| {
                     route.info.is_some()
+                        || route.bound
                         || !route.failed && route.created.elapsed() < Duration::from_secs(300)
                 });
+                if registry.retired.contains(&id) {
+                    return;
+                }
+                // Pre-auth failures are delivered to the initiating shell but
+                // do not create a registered terminal route.
+                if !registry.routes.contains_key(&id)
+                    && matches!(&event, TerminalEvent::State { state, .. }
+                        if !matches!(state.as_str(), "connected" | "disconnected"))
+                {
+                    drop(registry);
+                    auth(event);
+                    return;
+                }
                 let route = registry
                     .routes
                     .entry(id.clone())
@@ -378,7 +415,9 @@ impl NativeWorkspaces {
                 if !route.push(event.clone()) {
                     close = route.fail("Workspace terminal output delivery failed");
                 }
-                registry.revision = registry.revision.wrapping_add(1);
+                if close || !matches!(&event, TerminalEvent::Data { .. }) {
+                    registry.revision = registry.revision.wrapping_add(1);
+                }
             }
             if pre_registration && !close {
                 auth(event);
@@ -453,6 +492,7 @@ impl NativeWorkspaces {
             command,
             "workspace_native_context"
                 | "workspace_native_subscribe"
+                | "workspace_native_dirty"
                 | "workspace_native_failure"
                 | "transfers_list"
                 | "transfer_control"
@@ -763,6 +803,14 @@ impl NativeWorkspaces {
                 .get(target)
                 .cloned()
                 .ok_or_else(|| failure("Target window is missing"))?;
+            if source != target && b.active.as_deref().is_some_and(|active| {
+                active != id && r.routes.get(active).is_some_and(|route| route.dirty && !route.sudo.is_empty())
+            }) {
+                return Err(failure("Save or close the elevated file editor in the target window first"));
+            }
+            if a.connecting > 0 || b.connecting > 0 {
+                return Err(failure("Complete the current connection before moving tabs"));
+            }
             (a, b)
         };
         if source == target {
@@ -829,9 +877,23 @@ impl NativeWorkspaces {
         self.retire_empty(app, source);
         Ok(())
     }
-    pub async fn forget(&self, app: &AppHandle, id: &str) {
+    pub async fn close_owned(&self, app: &AppHandle, label: &str, id: &str, local: bool) -> Result<()> {
         let _gate = self.gate.lock().await;
+        let owner = {
+            let r = self.lock()?;
+            let route = r.routes.get(id).ok_or_else(|| failure("Session is no longer registered"))?;
+            if route.window != label || route.local != local {
+                return Err(failure("Session belongs to another window"));
+            }
+            route.owner.clone()
+        };
+        owner.close(id.to_owned()).await?;
+        self.forget_locked(app, id);
+        Ok(())
+    }
+    fn forget_locked(&self, app: &AppHandle, id: &str) {
         let window = if let Ok(mut r) = self.lock() {
+            r.retired.insert(id.to_owned());
             let window = r.routes.remove(id).map(|route| route.window);
             if let Some(label) = &window {
                 if let Some(group) = r.groups.get_mut(label) {
@@ -849,6 +911,14 @@ impl NativeWorkspaces {
         if let Some(label) = window {
             let _ = self.apply(app, &label);
             self.retire_empty(app, &label);
+        }
+    }
+    pub fn report_error(&self, label: &str, message: String) {
+        if let Ok(mut r) = self.lock() {
+            if let Some(group) = r.groups.get_mut(label) {
+                group.error = Some(message);
+                r.revision = r.revision.wrapping_add(1);
+            }
         }
     }
     pub async fn dock_all(&self, app: &AppHandle, label: &str) -> Result<()> {
@@ -906,6 +976,7 @@ pub async fn workspace_native_register(
     webview: Webview,
     state: State<'_, AppState>,
     mut session: SessionInfo,
+    replaces_session_id: Option<String>,
 ) -> Result<WindowSnapshot> {
     let coordinator = &state.workbenches;
     let _gate = coordinator.gate.lock().await;
@@ -919,6 +990,11 @@ pub async fn workspace_native_register(
     let id = session.id.clone();
     {
         let mut r = coordinator.lock()?;
+        if let Some(old) = &replaces_session_id {
+            if !r.routes.get(old).is_some_and(|route| route.window == label && route.info.is_some()) {
+                return Err(failure("Reconnect source belongs to a different window"));
+            }
+        }
         let route = r
             .routes
             .get_mut(&id)
@@ -926,6 +1002,7 @@ pub async fn workspace_native_register(
         if route.window != label
             || route.local != session.local
             || route.info.is_some()
+            || !route.bound
             || route.failed
         {
             return Err(failure("Terminal route is not available for this window"));
@@ -954,12 +1031,18 @@ pub async fn workspace_native_register(
     let _ = child.hide();
     {
         let mut r = coordinator.lock()?;
+        let active = r.groups.get(&label).and_then(|group| group.active.clone());
+        let protected = active.as_ref().and_then(|id| r.routes.get(id))
+            .is_some_and(|route| route.dirty && !route.sudo.is_empty());
         let group = r
             .groups
             .get_mut(&label)
             .ok_or_else(|| failure("Window closed during registration"))?;
-        group.insert(id.clone(), None)?;
-        group.active = Some(id);
+        group.insert(id.clone(), replaces_session_id.as_deref())?;
+        let select = replaces_session_id.as_ref().map_or(true, |old| active.as_ref() == Some(old));
+        if select && !protected {
+            group.active = Some(id);
+        }
         r.revision = r.revision.wrapping_add(1);
     }
     coordinator.apply(&app, &label)?;
@@ -1000,6 +1083,11 @@ pub async fn workspace_native_activate(
     let label = webview.label();
     {
         let mut r = coordinator.lock()?;
+        let active = r.groups.get(label).and_then(|group| group.active.as_ref());
+        if active.is_some_and(|id| id != &session_id && r.routes.get(id)
+            .is_some_and(|route| route.dirty && !route.sudo.is_empty())) {
+            return Err(failure("Save or close the elevated file editor before switching tabs"));
+        }
         let group = r
             .groups
             .get_mut(label)
@@ -1110,6 +1198,14 @@ pub fn workspace_native_subscribe(
 }
 
 #[tauri::command]
+pub fn workspace_native_dirty(webview: Webview, state: State<'_, AppState>, dirty: bool) -> Result<()> {
+    let id = webview.label().strip_prefix(VIEW_PREFIX).ok_or_else(|| failure("Invalid renderer"))?;
+    let mut r = state.workbenches.lock()?;
+    r.routes.get_mut(id).ok_or_else(|| failure("Unknown terminal route"))?.dirty = dirty;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn workspace_native_failure(
     webview: Webview,
     state: State<'_, AppState>,
@@ -1139,6 +1235,34 @@ pub async fn workspace_native_failure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scoped_renderer_cannot_operate_another_session() {
+        let state = NativeWorkspaces::default();
+        let owner = SessionOwner::Local(std::sync::Weak::new());
+        let make = |id: &str| SessionInfo {
+            id: id.into(), host_id: None, name: id.into(), local: true,
+            status: "connected".into(), error: None, terminal_failure: None, connected_at: 1,
+        };
+        {
+            let mut registry = state.lock().unwrap();
+            for id in ["a", "b"] {
+                let mut route = Route::new(MAIN.into(), owner.clone(), true);
+                route.info = Some(make(id));
+                route.bound = true;
+                registry.routes.insert(id.into(), route);
+                registry.groups.get_mut(MAIN).unwrap().insert(id.into(), None).unwrap();
+            }
+        }
+        let args = |id: &str, local: bool| InvokeBody::Json(serde_json::json!({"sessionId":id,"local":local}));
+        assert!(state.authorize("workspace-view-a","terminal_write",&args("a",true)));
+        assert!(!state.authorize("workspace-view-a","terminal_write",&args("b",true)));
+        assert!(!state.authorize("workspace-view-a","terminal_write",&args("a",false)));
+        assert!(!state.authorize("workspace-view-a","host_secret_status",&args("a",true)));
+        assert!(!state.authorize("main","terminal_ack",&args("a",true)));
+        assert!(state.authorize("main","session_close",&args("a",true)));
+        assert!(!state.authorize("unregistered-window","session_close",&args("a",true)));
+    }
+
     #[test]
     fn groups_keep_unique_tabs_and_neighbor_on_removal() {
         let mut group = Group::new("Fixture".into());

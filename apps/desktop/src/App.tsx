@@ -255,9 +255,9 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     void syncShared();
     return () => { disposed = true; clearTimeout(timer); };
   }, [nativeWorkspaceMode]);
-  async function registerNativeSession(session: Session) {
+  async function registerNativeSession(session: Session, replacesSessionId?: string) {
     try {
-      applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_register",{session}));
+      applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_register",{session,replacesSessionId:replacesSessionId ?? null}));
     } catch (e) {
       try { await api("session_close",{sessionId:session.id,local:session.local}); }
       catch (cleanup) { notify(errorText(cleanup),"error"); }
@@ -665,7 +665,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         error:pending?.error, connectedAt:Date.now(),
       };
       if (nativeWorkspaceMode) {
-        await registerNativeSession(nextSession);
+        await registerNativeSession(nextSession, replacesSessionId);
       } else {
         setSessions(list => [...list,nextSession]);
         if (replacesSessionId && source) {
@@ -808,7 +808,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     timers.current.delete(session.id);
   }
   useEffect(() => {
-    if (!settings.autoReconnect || !native || nativeWorkspaceMode) return;
+    if (!settings.autoReconnect || !native) return;
     for (const s of sessions) {
       if (
         s.local ||
@@ -908,7 +908,9 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
           event.preventDefault();
           if (
             await confirmAction(
-              nativeWorkspaceMode || hasDirtyDrafts()
+              nativeWorkspaceMode
+                ? tr("退出将关闭所有窗口、终端和隧道，并放弃未保存的编辑、取消传输。")
+                : hasDirtyDrafts()
                 ? tr("编辑器有未保存的修改。退出会放弃修改，关闭会话并取消传输。")
                 : tr("退出将关闭所有终端和隧道，并取消正在运行的传输。请确认重要任务已保存。"),
               tr("退出 Shell EX"),

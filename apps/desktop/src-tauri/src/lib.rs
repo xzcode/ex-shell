@@ -797,14 +797,17 @@ async fn terminal_ack(
 #[tauri::command]
 async fn session_close(
     _app: tauri::AppHandle,
+    _webview: tauri::Webview,
     state: State<'_, AppState>,
     session_id: String,
     local: bool,
 ) -> Result<()> {
-    state.session_owner(local).close(session_id.clone()).await?;
     #[cfg(feature = "native-workbench")]
-    state.workbenches.forget(&_app, &session_id).await;
-    Ok(())
+    {
+        state.workbenches.close_owned(&_app, _webview.label(), &session_id, local).await
+    }
+    #[cfg(not(feature = "native-workbench"))]
+    state.session_owner(local).close(session_id).await
 }
 #[tauri::command]
 async fn sftp_sudo_enable(
@@ -1330,6 +1333,7 @@ pub fn run() {
         workspace_windows::workspace_native_context,
         workspace_windows::workspace_native_subscribe,
         workspace_windows::workspace_native_failure,
+        workspace_windows::workspace_native_dirty,
     ];
     let app = builder
         .setup(|app| {
@@ -1380,7 +1384,7 @@ pub fn run() {
                     tauri::async_runtime::spawn(async move {
                         let state = app.state::<AppState>();
                         if let Err(error) = state.workbenches.dock_all(&app, &label).await {
-                            eprintln!("Workspace docking failed: {}", error.message);
+                            state.workbenches.report_error(&label, error.message);
                         }
                     });
                 }
