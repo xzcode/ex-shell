@@ -1,0 +1,41 @@
+name: Native workspace migration probe
+on:
+  push:
+    branches: ['codex/session-native-probe']
+    paths:
+      - 'apps/desktop/src-tauri/**'
+      - '.github/workflows/native-workspace-probe.yml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-workspace-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-workspace-probe
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Native dependencies and virtual display
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb xauth dbus-x11
+      - name: Build existing UI assets for the desktop library
+        working-directory: apps/desktop
+        run: npm ci && npm run build
+      - name: Compile isolated migration example
+        run: cargo build --locked -p shell-ex --example workspace_reparent_probe --features native-workspace-probe
+      - name: Run actual GTK WebView migration under Xvfb
+        run: |
+          set -o pipefail
+          timeout 75s xvfb-run -a dbus-run-session -- target/debug/examples/workspace_reparent_probe | tee probe.log
+          grep -F WORKSPACE_REPARENT_OK probe.log

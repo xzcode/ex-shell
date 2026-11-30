@@ -1,0 +1,11 @@
+# Isolated native reparent feasibility probe
+
+This is an optional development example, not the product's native workspace coordinator. It runs in a separate local Tauri application with no production AppState, credentials, SSH sessions or file operations. The production desktop executable does not enable the optional native-workspace-probe feature.
+
+`cargo run --locked -p shell-ex --example workspace_reparent_probe --features native-workspace-probe`
+
+Build the normal UI assets first (npm ci and npm run build under apps/desktop), and install the platform's Tauri prerequisites. The example creates two native windows and one child WebView with a local fixture. It moves that WebView eight times, checking the native parent and requiring the same JavaScript boot identity, monotonically increasing in-memory sequence and unchanged input value on the subsequent IPC call. A reload, parent mismatch, stalled response, or timeout fails the probe. No state is restored from disk or storage.
+
+The dedicated Linux workflow runs the real GTK/WebKit path under Xvfb (X11). It does not prove Windows WebView2, macOS WKWebView, Wayland, focus/clipboard behavior, xterm parsing, session ownership, or production overlay geometry. Those still need dedicated native validation and actual workbench integration. Keep unstable multiwebview APIs out of the default build until the platform evidence supports the chosen architecture.
+
+API reference: https://docs.rs/tauri/latest/tauri/webview/struct.Webview.html#method.reparent and https://docs.rs/tauri/latest/tauri/window/struct.Window.html#method.add_child
