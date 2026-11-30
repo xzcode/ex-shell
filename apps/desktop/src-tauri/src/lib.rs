@@ -622,7 +622,12 @@ async fn ssh_connect(
     let remembered = remember.then(|| secret.clone());
     let event_sink = sink(on_event, state.session_owner(false));
     #[cfg(feature = "native-workbench")]
-    let event_sink = state.workbenches.event_sink(_webview.label(), state.session_owner(false), false, event_sink);
+    let event_sink = state.workbenches.event_sink(
+        _webview.label(),
+        state.session_owner(false),
+        false,
+        event_sink,
+    );
     let session_id = match state.jump_session(&host).await? {
         Some(jump) => {
             state
@@ -673,7 +678,12 @@ async fn ssh_connect(
         false
     };
     #[cfg(feature = "native-workbench")]
-    if let Err(error) = state.workbenches.bind(&session_id, _webview.label(), state.session_owner(false), false) {
+    if let Err(error) = state.workbenches.bind(
+        &session_id,
+        _webview.label(),
+        state.session_owner(false),
+        false,
+    ) {
         let _ = state.session_owner(false).close(session_id).await;
         return Err(error);
     }
@@ -705,12 +715,21 @@ async fn local_open(
     #[cfg(feature = "native-workbench")]
     let _connection = state.workbenches.begin_connection(_webview.label())?;
     #[cfg(feature = "native-workbench")]
-    let event_sink = state.workbenches.event_sink(_webview.label(), state.session_owner(true), true, event_sink);
+    let event_sink = state.workbenches.event_sink(
+        _webview.label(),
+        state.session_owner(true),
+        true,
+        event_sink,
+    );
     let id = tokio::task::spawn_blocking(move || manager.open(cwd, cols, rows, event_sink))
         .await
         .map_err(join_error)??;
     #[cfg(feature = "native-workbench")]
-    if let Err(error) = state.workbenches.bind(&id, _webview.label(), state.session_owner(true), true) {
+    if let Err(error) =
+        state
+            .workbenches
+            .bind(&id, _webview.label(), state.session_owner(true), true)
+    {
         let _ = state.session_owner(true).close(id).await;
         return Err(error);
     }
@@ -776,7 +795,12 @@ async fn terminal_ack(
     }
 }
 #[tauri::command]
-async fn session_close(_app: tauri::AppHandle, state: State<'_, AppState>, session_id: String, local: bool) -> Result<()> {
+async fn session_close(
+    _app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    local: bool,
+) -> Result<()> {
     state.session_owner(local).close(session_id.clone()).await?;
     #[cfg(feature = "native-workbench")]
     state.workbenches.forget(&_app, &session_id).await;
@@ -788,10 +812,16 @@ async fn sftp_sudo_enable(
     session_id: String,
     password: Option<String>,
 ) -> Result<String> {
-    let context = state.ssh.sudo_files_enable_with_password(&session_id, password).await?;
+    let context = state
+        .ssh
+        .sudo_files_enable_with_password(&session_id, password)
+        .await?;
     #[cfg(feature = "native-workbench")]
     if let Err(error) = state.workbenches.record_sudo(&session_id, context.clone()) {
-        let _ = state.transfers.revoke_sudo_context(&session_id, &context).await;
+        let _ = state
+            .transfers
+            .revoke_sudo_context(&session_id, &context)
+            .await;
         return Err(error);
     }
     Ok(context)
@@ -802,7 +832,10 @@ async fn sftp_sudo_disable(
     session_id: String,
     context_id: String,
 ) -> Result<()> {
-    state.transfers.revoke_sudo_context(&session_id, &context_id).await?;
+    state
+        .transfers
+        .revoke_sudo_context(&session_id, &context_id)
+        .await?;
     #[cfg(feature = "native-workbench")]
     state.workbenches.remove_sudo(&session_id, &context_id);
     Ok(())
@@ -930,9 +963,14 @@ async fn transfer_plan_directory(
     local_root: String,
     remote_root: String,
 ) -> Result<DirectoryPlan> {
-    let plan = state.transfers.plan_directory(session_id, direction, local_root, remote_root).await?;
+    let plan = state
+        .transfers
+        .plan_directory(session_id, direction, local_root, remote_root)
+        .await?;
     #[cfg(feature = "native-workbench")]
-    state.workbenches.record_plan(_webview.label(), plan.id.clone())?;
+    state
+        .workbenches
+        .record_plan(_webview.label(), plan.id.clone())?;
     Ok(plan)
 }
 #[tauri::command]
@@ -1307,9 +1345,12 @@ pub fn run() {
             let allowed = if label == monitor_window::LABEL {
                 monitor_window::command_allowed(label, invoke.message.command())
             } else {
-                invoke.message.webview_ref().state::<AppState>().workbenches.authorize(
-                    label, invoke.message.command(), invoke.message.payload(),
-                )
+                invoke
+                    .message
+                    .webview_ref()
+                    .state::<AppState>()
+                    .workbenches
+                    .authorize(label, invoke.message.command(), invoke.message.payload())
             };
             if !allowed {
                 invoke.resolver.reject(AppError::new(
@@ -1362,7 +1403,9 @@ pub fn run() {
                     handle.state::<AppState>().detached_monitor.clear();
                     // A hidden monitor window must not keep the application
                     // alive. Use the normal application exit lifecycle.
-                    if cfg!(feature = "native-workbench") || handle.get_webview_window(monitor_window::LABEL).is_some() {
+                    if cfg!(feature = "native-workbench")
+                        || handle.get_webview_window(monitor_window::LABEL).is_some()
+                    {
                         handle.exit(0);
                     }
                 }
