@@ -140,6 +140,11 @@ test("manager opens independent sessions from one saved host and keeps the works
   expect(firstCurve).toBeTruthy();
   await expect(activeMonitor.locator(".monitor-card h4").first()).toHaveCSS("user-select", "none");
   await expect(activeMonitor.locator(".monitor-card dt").first()).toHaveCSS("user-select", "none");
+  for (const selector of [".monitor-summary-grid dd", ".monitor-uptime", ".monitor-load", ".monitor-metric-heading strong"]) {
+    const values = activeMonitor.locator(selector);
+    expect(await values.count(), selector).toBeGreaterThan(0);
+    for (const value of await values.all()) await expect(value).toHaveCSS("user-select", "none");
+  }
   await expect(page.locator(".session-tab.selected > span").last()).toHaveCSS("user-select", "none");
   await expect(page.locator(".panel-tabs button").first()).toHaveCSS("user-select", "none");
   await expect(filePanel.locator("thead th").first()).toHaveCSS("user-select", "none");
@@ -176,6 +181,42 @@ test("manager opens independent sessions from one saved host and keeps the works
     await expect(activeMonitor.locator('[data-chart="cpu"] polyline')).toHaveAttribute("points", secondCurve!);
   }
   expect(await page.evaluate(() => (window as any).__managerFixture.fileRequests().length)).toBe(requestsBefore);
+
+  // Dragging changes only presentation order: the selected session and its
+  // mounted terminal, monitor and file browser must remain the same.
+  const tabA = page.locator('[data-session-tab-id="fixture-session-1"]');
+  const tabB = page.locator('[data-session-tab-id="fixture-session-2"]');
+  const tabIds = () => page.locator("[data-session-tab-id]").evaluateAll(tabs => tabs.map(tab => (tab as HTMLElement).dataset.sessionTabId));
+  const dragFromTo = async (from: typeof tabA, target: typeof tabA, side: "left" | "right") => {
+    const a = (await from.boundingBox())!, b = (await target.boundingBox())!;
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(side === "left" ? b.x + 5 : b.x + b.width - 5, b.y + b.height / 2, {steps: 12});
+    await expect(page.locator(".session-tab-insertion")).toBeVisible();
+    await page.mouse.up();
+  };
+  await dragFromTo(tabB, tabA, "left");
+  expect(await tabIds()).toEqual(["fixture-session-2", "fixture-session-1"]);
+  await expect(tabB).toHaveClass(/selected/);
+  await expect(pathInput).toHaveValue("/var/log");
+  await expect(activeMonitor.locator('[data-chart="cpu"] polyline')).toHaveAttribute("points", secondCurve!);
+  await dragFromTo(tabB, tabA, "right");
+  expect(await tabIds()).toEqual(["fixture-session-1", "fixture-session-2"]);
+  // Escape and an outside release leave the source tab order unchanged.
+  for (const escape of [true, false]) {
+    const a = (await tabA.boundingBox())!, b = (await tabB.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 5, escape ? a.y + a.height / 2 : a.y + a.height + 70, {steps: 10});
+    await expect(page.locator(".session-tab-drag-preview")).toBeVisible();
+    if (escape) await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await tabIds()).toEqual(["fixture-session-1", "fixture-session-2"]);
+    await expect(page.locator(".session-tab-drag-preview")).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => (window as any).__managerFixture.count())).toBe(2);
+  expect(await page.evaluate(() => (window as any).__managerFixture.fileRequests().length)).toBe(requestsBefore);
+  await expect(tabB).toHaveClass(/selected/);
   await page.locator(".session-tab").first().click();
   await pathInput.fill("/app");
   await pathInput.press("Enter");

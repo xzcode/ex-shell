@@ -28,6 +28,9 @@
   --green: #83d3ad;
   --amber: #e2bf89;
   --red: #f0a0a8;
+  --monitor-fill-normal: #85caa9;
+  --monitor-fill-warn: #d6b889;
+  --monitor-fill-danger: #e7a1a8;
   --shadow: 0 24px 90px #0008;
   --input: #202832;
   --selected: #40566e;
@@ -65,6 +68,9 @@
   --green: #8ed9ae;
   --amber: #e2bd80;
   --red: #f0a2a2;
+  --monitor-fill-normal: #8ecfa9;
+  --monitor-fill-warn: #d6b682;
+  --monitor-fill-danger: #e39f9f;
   --shadow: 0 24px 90px #000b;
   --input: #151515;
   --selected: #404040;
@@ -102,6 +108,9 @@
   --green: #a2dfb4;
   --amber: #f0d098;
   --red: #f7b1b1;
+  --monitor-fill-normal: #9fd4af;
+  --monitor-fill-warn: #e3c796;
+  --monitor-fill-danger: #f3b3b3;
   --shadow: 0 24px 90px #0008;
   --input: #363636;
   --selected: #526575;
@@ -139,6 +148,9 @@
   --green: #8bd5b4;
   --amber: #e5c894;
   --red: #eea49d;
+  --monitor-fill-normal: #8bcbaf;
+  --monitor-fill-warn: #d9c094;
+  --monitor-fill-danger: #eaa8a2;
   --shadow: 0 20px 70px #0007;
   --input: #1f2d27;
   --selected: #456555;
@@ -176,6 +188,9 @@
   --green: #27664a;
   --amber: #795617;
   --red: #9f3a43;
+  --monitor-fill-normal: #256046;
+  --monitor-fill-warn: #725116;
+  --monitor-fill-danger: #95373f;
   --shadow: 0 24px 90px #27322930;
   --input: #eeede9;
   --selected: #c7d7e2;
@@ -213,6 +228,9 @@
   --green: #256b53;
   --amber: #78591e;
   --red: #a33e4b;
+  --monitor-fill-normal: #266651;
+  --monitor-fill-warn: #73561f;
+  --monitor-fill-danger: #9a3d49;
   --shadow: 0 20px 70px #243f5926;
   --input: #f5f7f8;
   --selected: #d1e2f1;
@@ -250,6 +268,9 @@
   --green: #226c52;
   --amber: #76531b;
   --red: #a4384b;
+  --monitor-fill-normal: #236750;
+  --monitor-fill-warn: #71511c;
+  --monitor-fill-danger: #9b3749;
   --shadow: 0 24px 90px #17324c30;
   --input: #fafbfd;
   --selected: #d3e2f7;
@@ -2733,9 +2754,9 @@ select:not([multiple]) {
 .monitor-metric-card small { display:block; margin-top:8px; font-size:9px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .monitor-bar { height:6px; border-radius:3px; background:var(--border); overflow:hidden; flex:1; }
 .monitor-metric-card > .monitor-bar { margin-top:11px; }
-.monitor-bar-fill { display:block; height:100%; border-radius:3px; background:var(--green); transition:width .25s ease; }
-.monitor-bar-fill.warn { background:var(--amber); }
-.monitor-bar-fill.danger { background:var(--red); }
+.monitor-bar-fill { display:block; height:100%; border-radius:3px; background:var(--monitor-fill-normal); transition:width .25s ease; }
+.monitor-bar-fill.warn { background:var(--monitor-fill-warn); }
+.monitor-bar-fill.danger { background:var(--monitor-fill-danger); }
 .monitor-card-heading { display:flex; align-items:center; gap:8px; justify-content:space-between; margin-bottom:8px; }
 .monitor-card-heading h4 { margin:0; }
 .monitor-traffic-select {
@@ -3372,8 +3393,39 @@ button, button *, label, label > span,
 input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="file"]),
 textarea, [contenteditable="true"], pre, .selectable-text,
 .terminal-view, .monaco-editor, .logs-output,
-.error-box > span, .toast > span, .monitor-card dd,
-.monitor-load, .monitor-uptime, .monitor-metric-heading > strong {
+.error-box > span, .toast > span {
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* Explicit available capacity is a separate, nonselectable metric.
+   Wrap the label on narrow panes rather than clipping the numeric value. */
+.monitor-capacity-available {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 3px 6px; margin-top: 7px; font-size: 10px; color: var(--secondary);
+  -webkit-user-select: none; user-select: none;
+}
+.monitor-capacity-available > strong { color: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.monitor-mount-capacity > strong, .monitor-mount-capacity > small, .monitor-mount-used { display: block; font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.monitor-mount-capacity > strong { color: var(--text); font-weight: 600; }
+.monitor-mount-capacity > small, .monitor-mount-used { color: var(--muted); margin-top: 3px; }
+
+/* Monitoring is a desktop control surface, not a selectable document.
+   Apply to every read-only value as well as labels, in both monitor windows.
+   Actual editable fields (e.g. the process search) retain text selection. */
+.monitor-panel,
+.monitor-panel :not(input, textarea, [contenteditable="true"], [contenteditable="true"] *) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Stable session-tab reorder: the insertion marker/preview do not change layout. */
+.session-tab[data-session-tab-id] { touch-action: none; -webkit-user-select: none; user-select: none; }
+.session-tab.dragging { opacity: .55; cursor: grabbing; }
+.session-tab:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+.session-tab-insertion { position: fixed; z-index: 130; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.session-tab-drag-preview { position: fixed; z-index: 130; display: flex; flex-direction: column; gap: 3px; max-width: 230px;
+  padding: 7px 10px; border: 1px solid var(--accent); border-radius: 4px; background: var(--surface-tabs); color: var(--text); font-size: 11px;
+  box-shadow: 0 5px 18px #0004; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.session-tab-drag-preview > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-tab-drag-preview > small { color: var(--muted); font-size: 10px; }

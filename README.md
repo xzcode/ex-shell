@@ -16,7 +16,7 @@ Install the [latest stable release](https://github.com/xzcode/shell-ex/releases/
 | Windows (x64) | `.exe` (NSIS) |
 | Linux (x64) | `.deb` |
 
-The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.19 release notes](docs/releases/v0.4.19.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
+The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.20 release notes](docs/releases/v0.4.20.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
 
 ## Preview
 
@@ -33,7 +33,7 @@ Historical v0.2.0 browser preview (disconnected, using TEST-NET example hosts). 
 | Remote files | Bottom docked dual-pane SFTP browser, lazy directory tree, sortable/resizable columns, file metadata, multi-selection, creation, rename, permissions and drag-and-drop upload, explicit sudo file mode (passwordless or password-authorized), elevated archive downloads |
 | Transfers | Upload/download, directory planning, overwrite policies, bounded concurrency, progress, pause/resume/cancel and SHA-256 verification |
 | Editor | Monaco, UTF-8 text, syntax highlighting, find/replace, conflict detection, atomic replacement and Save As |
-| Monitoring | Full-height left-side dockable/detachable Linux monitor; CPU, memory, swap, load, kernel, network throughput, unique local/shared filesystems, disk throughput, IOPS, utilization, latency, queue depth; sortable/searchable process list and CPU/RSS rankings |
+| Monitoring | Full-height left-side dockable/detachable Linux monitor; CPU, memory, swap, load, kernel, network throughput, unique local/shared filesystems with explicit remaining available capacity, disk throughput, IOPS, utilization, latency, queue depth; sortable/searchable process list and CPU/RSS rankings |
 | Networking | SOCKS5, HTTP CONNECT, jump hosts, local/remote/dynamic SSH forwarding |
 | Operations | Compact quick commands; Docker containers, images, logs, start/stop/restart; explicit process signal actions in the main workspace |
 | Customization | Seven themes including Neutral Gray and Soft White; persistent layouts and column widths; multilingual interface |

@@ -11,7 +11,7 @@ const storageFilters = ["storage", "local", "network", "all"] as const;
 const labels: Record<StorageFilter, string> = { storage: "全部存储", local: "本地文件系统", network: "网络 / 共享", all: "全部已采集挂载点" };
 const mountColumns = [
   { label: "路径", width: 105, min: 70 },
-  { label: "可用 / 总量", width: 120, min: 95 },
+  { label: "剩余可用 / 总量", width: 120, min: 95 },
   { label: "已用", width: 95, min: 75 },
   { label: "文件系统", width: 86, min: 66 },
 ];
@@ -41,10 +41,15 @@ export function StorageMonitor({ snapshot }: { snapshot: MonitorSnapshot | null 
               <div className="monitor-mount-path">{mount.path}</div>
               <small className="monitor-mount-source">{mount.source || "—"}</small>
             </td>
-            <td title={tr("可用 / 总量")}>{bytes(mount.available)} / {bytes(mount.total)}</td>
+            <td className="monitor-mount-capacity" title={tr("剩余可用") + ": " + bytes(mount.available) + "\n" + tr("总容量") + ": " + bytes(mount.total)}>
+              <strong data-capacity="available">{bytes(mount.available)}</strong>
+              <small data-capacity="total">{tr("总容量")} {bytes(mount.total)}</small>
+            </td>
             <td><div className="monitor-mount-usage"><span>{pct == null ? "—" : Math.ceil(pct) + "%"}</span>
               <div className="monitor-bar"><span className={"monitor-bar-fill " + ((pct ?? 0) >= 90 ? "danger" : (pct ?? 0) >= 80 ? "warn" : "normal")}
-                style={{ width: (pct ?? 0) + "%" }} /></div></div></td>
+                style={{ width: (pct ?? 0) + "%" }} /></div></div>
+              <small className="monitor-mount-used" data-capacity="used">{bytes(mount.used)}</small>
+            </td>
             <td title={tr(mount.category === "network" ? "网络 / 共享" : mount.category === "local" ? "本地文件系统" : mount.category === "virtual" ? "虚拟文件系统" : "其他文件系统")}>
               <div>{mount.fsType || "—"}</div>
               {mount.duplicate && <small className="monitor-mount-source">{tr("重复挂载")}</small>}

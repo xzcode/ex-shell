@@ -65,6 +65,8 @@ import { LinuxHelpDialog } from "./LinuxHelpDialog";
 import workspaceLogo from "../src-tauri/icons/128x128@2x.png";
 import { VaultDialog, type VaultStatus } from "./VaultDialog";
 import { hasDirtyDrafts } from "./drafts";
+import { SessionTabStrip } from "./SessionTabStrip";
+import { moveTabBefore, reconcileTabIds } from "./workspaceTabs";
 // Overlay window decorations are macOS-only. Browser previews keep the normal header.
 const macTitlebar = native && (/^Mac/i.test(navigator.platform) || /Macintosh/.test(navigator.userAgent));
 type Toast = {
@@ -119,6 +121,7 @@ export default function App() {
   const actualMonitorWidth = Math.min(workspace.monitorWidth, maxMonitorWidth);
   const [ready, setReady] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [tabOrder, setTabOrder] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
   const [lastConnected, setLastConnected] = useState<Record<string, number>>(() => {
@@ -168,6 +171,16 @@ export default function App() {
   const reconnectControllers = useRef(new Map<string, AbortController>());
   const sessionSequence = useRef(new Map<string, number>());
   const active = sessions.find((s) => s.id === activeId) || null;
+  const orderedSessions = reconcileTabIds(tabOrder, sessions.map(s => s.id)).map(id => sessions.find(s => s.id === id)!);
+  useEffect(() => {
+    setTabOrder(previous => {
+      const next = reconcileTabIds(previous, sessions.map(s => s.id));
+      return next.length === previous.length && next.every((id, i) => id === previous[i]) ? previous : next;
+    });
+  }, [sessions]);
+  function reorderTab(id: string, before: string | null) {
+    setTabOrder(previous => moveTabBefore(reconcileTabIds(previous, sessionRef.current.map(s => s.id)), id, before));
+  }
   const panelKey = active?.id ?? "__empty";
   const panel = panelsBySession[panelKey] ?? "files";
   function setPanel(next: string) {
@@ -354,7 +367,7 @@ export default function App() {
     if (!ready) return;
     const timer = setTimeout(() => {
       // Keep repeated connection IDs: each entry is an independent remote tab.
-      const hostIds = sessions.filter((s) => s.hostId).map((s) => s.hostId!).slice(0, 100);
+      const hostIds = orderedSessions.filter((s) => s.hostId).map((s) => s.hostId!).slice(0, 100);
       const data = {
         ...workspace,
         hostIds: hostIds.length ? hostIds : restoreRef.current,
@@ -363,7 +376,7 @@ export default function App() {
       void api("workspace_save", { workspace: data }).catch(() => {});
     }, 600);
     return () => clearTimeout(timer);
-  }, [workspace, sessions, active?.hostId, ready]);
+  }, [workspace, sessions, tabOrder, active?.hostId, ready]);
   function onEvent(event: TerminalEvent) {
     if (
       (event.type === "state" &&
@@ -594,6 +607,10 @@ export default function App() {
           connectedAt: Date.now(),
         },
       ]);
+      if (replacesSessionId && source) {
+        setTabOrder(previous => reconcileTabIds(previous, sessionRef.current.map(s => s.id))
+          .map(old => old === replacesSessionId ? id : old));
+      }
       if (!automatic) await selectSession(id);
       else if (replacesSessionId && activeRef.current === replacesSessionId)
         setActiveId(id);
@@ -921,7 +938,7 @@ export default function App() {
         <div className="brand">
           <span className="brand-mark">›_</span>
           <strong>Shell EX</strong>
-          <span className="version-tag">0.4.19</span>
+          <span className="version-tag">0.4.20</span>
         </div>
         <button className="button secondary small manage-hosts-button" onClick={() => setManagerOpen(true)}>
           <Server size={15} />{tr("连接管理")}
@@ -969,33 +986,10 @@ export default function App() {
         )}
         <main className="workbench">
           <div className="session-bar">
-            <div className="session-tabs">
-              {!sessions.length ? (
-                <div className="session-tab selected welcome-tab">
-                  <TerminalSquare size={14} />{tr("工作台")}</div>
-              ) : (
-                sessions.map((s) => (
-                  <div
-                    key={s.id}
-                    className={`session-tab${s.id === activeId ? " selected" : ""}`}
-                    onClick={() => void selectSession(s.id)}
-                  >
-                    <span className={`status-dot ${s.status}`} />
-                    <span>{s.name}</span>
-                    {s.local && <small>{tr("本地")}</small>}
-                    <button
-                      aria-label={tr("关闭 {0}", s.name)}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void closeSession(s);
-                      }}
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
+            <SessionTabStrip sessions={orderedSessions} activeId={activeId}
+              onSelect={id => void selectSession(id)}
+              onClose={session => void closeSession(session)}
+              onReorder={reorderTab} />
             <IconButton
               title={tr("新建会话")}
               onClick={() => setManagerOpen(true)}
