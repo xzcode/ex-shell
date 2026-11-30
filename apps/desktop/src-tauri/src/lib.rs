@@ -31,6 +31,8 @@ use zeroize::Zeroizing;
 
 mod local_download;
 mod monitor_window;
+#[cfg(feature = "native-workbench")]
+mod workspace_windows;
 
 struct AppState {
     store: Arc<Storage>,
@@ -41,6 +43,8 @@ struct AppState {
     transfers: Arc<TransferManager>,
     monitor: Arc<MonitorService>,
     detached_monitor: monitor_window::DetachedState,
+    #[cfg(feature = "native-workbench")]
+    workbenches: Arc<workspace_windows::NativeWorkspaces>,
     docker: DockerService,
     tunnels: Arc<TunnelManager>,
     probes: Mutex<HashMap<String, (String, u16, HostKeyInfo)>>,
@@ -74,6 +78,8 @@ impl AppState {
             files: FileService::new(ssh.clone()),
             monitor: Arc::new(MonitorService::new(ssh.clone())),
             detached_monitor: monitor_window::DetachedState::default(),
+            #[cfg(feature = "native-workbench")]
+            workbenches: Arc::new(workspace_windows::NativeWorkspaces::default()),
             docker: DockerService::new(ssh.clone()),
             tunnels: Arc::new(TunnelManager::new(ssh.clone())),
             store,
@@ -570,11 +576,14 @@ struct ConnectResult {
 #[tauri::command]
 async fn ssh_connect(
     state: State<'_, AppState>,
+    _webview: tauri::Webview,
     host_id: String,
     secret: Option<SecretInput>,
     remember_secret: Option<bool>,
     on_event: Channel<TerminalEvent>,
 ) -> Result<ConnectResult> {
+    #[cfg(feature = "native-workbench")]
+    let _connection = state.workbenches.begin_connection(_webview.label())?;
     let host = state.store.host(&host_id)?;
     // Re-probe immediately; the authenticated transport independently pins this same fingerprint.
     let key = state.probe_host(&host).await?;
@@ -612,6 +621,8 @@ async fn ssh_connect(
         };
     let remembered = remember.then(|| secret.clone());
     let event_sink = sink(on_event, state.session_owner(false));
+    #[cfg(feature = "native-workbench")]
+    let event_sink = state.workbenches.event_sink(_webview.label(), state.session_owner(false), false, event_sink);
     let session_id = match state.jump_session(&host).await? {
         Some(jump) => {
             state
@@ -661,6 +672,11 @@ async fn ssh_connect(
     } else {
         false
     };
+    #[cfg(feature = "native-workbench")]
+    if let Err(error) = state.workbenches.bind(&session_id, _webview.label(), state.session_owner(false), false) {
+        let _ = state.session_owner(false).close(session_id).await;
+        return Err(error);
+    }
     Ok(ConnectResult {
         session_id,
         credential_save_failed,
@@ -677,6 +693,7 @@ async fn ssh_auth_respond(
 #[tauri::command]
 async fn local_open(
     state: State<'_, AppState>,
+    _webview: tauri::Webview,
     cwd: Option<String>,
     cols: u16,
     rows: u16,
@@ -685,9 +702,19 @@ async fn local_open(
     validate_size(cols as u32, rows as u32)?;
     let manager = state.pty.clone();
     let event_sink = sink(on_event, state.session_owner(true));
-    tokio::task::spawn_blocking(move || manager.open(cwd, cols, rows, event_sink))
+    #[cfg(feature = "native-workbench")]
+    let _connection = state.workbenches.begin_connection(_webview.label())?;
+    #[cfg(feature = "native-workbench")]
+    let event_sink = state.workbenches.event_sink(_webview.label(), state.session_owner(true), true, event_sink);
+    let id = tokio::task::spawn_blocking(move || manager.open(cwd, cols, rows, event_sink))
         .await
-        .map_err(join_error)?
+        .map_err(join_error)??;
+    #[cfg(feature = "native-workbench")]
+    if let Err(error) = state.workbenches.bind(&id, _webview.label(), state.session_owner(true), true) {
+        let _ = state.session_owner(true).close(id).await;
+        return Err(error);
+    }
+    Ok(id)
 }
 fn validate_size(cols: u32, rows: u32) -> Result<()> {
     if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 {
@@ -749,8 +776,11 @@ async fn terminal_ack(
     }
 }
 #[tauri::command]
-async fn session_close(state: State<'_, AppState>, session_id: String, local: bool) -> Result<()> {
-    state.session_owner(local).close(session_id).await
+async fn session_close(_app: tauri::AppHandle, state: State<'_, AppState>, session_id: String, local: bool) -> Result<()> {
+    state.session_owner(local).close(session_id.clone()).await?;
+    #[cfg(feature = "native-workbench")]
+    state.workbenches.forget(&_app, &session_id).await;
+    Ok(())
 }
 #[tauri::command]
 async fn sftp_sudo_enable(
@@ -758,10 +788,13 @@ async fn sftp_sudo_enable(
     session_id: String,
     password: Option<String>,
 ) -> Result<String> {
-    state
-        .ssh
-        .sudo_files_enable_with_password(&session_id, password)
-        .await
+    let context = state.ssh.sudo_files_enable_with_password(&session_id, password).await?;
+    #[cfg(feature = "native-workbench")]
+    if let Err(error) = state.workbenches.record_sudo(&session_id, context.clone()) {
+        let _ = state.transfers.revoke_sudo_context(&session_id, &context).await;
+        return Err(error);
+    }
+    Ok(context)
 }
 #[tauri::command]
 async fn sftp_sudo_disable(
@@ -769,10 +802,10 @@ async fn sftp_sudo_disable(
     session_id: String,
     context_id: String,
 ) -> Result<()> {
-    state
-        .transfers
-        .revoke_sudo_context(&session_id, &context_id)
-        .await
+    state.transfers.revoke_sudo_context(&session_id, &context_id).await?;
+    #[cfg(feature = "native-workbench")]
+    state.workbenches.remove_sudo(&session_id, &context_id);
+    Ok(())
 }
 #[tauri::command]
 async fn sftp_realpath(
@@ -891,22 +924,26 @@ async fn transfer_start(
 #[tauri::command]
 async fn transfer_plan_directory(
     state: State<'_, AppState>,
+    _webview: tauri::Webview,
     session_id: String,
     direction: String,
     local_root: String,
     remote_root: String,
 ) -> Result<DirectoryPlan> {
-    state
-        .transfers
-        .plan_directory(session_id, direction, local_root, remote_root)
-        .await
+    let plan = state.transfers.plan_directory(session_id, direction, local_root, remote_root).await?;
+    #[cfg(feature = "native-workbench")]
+    state.workbenches.record_plan(_webview.label(), plan.id.clone())?;
+    Ok(plan)
 }
 #[tauri::command]
 async fn transfer_start_directory(
     state: State<'_, AppState>,
+    _webview: tauri::Webview,
     plan_id: String,
     conflict: String,
 ) -> Result<DirectoryStartResult> {
+    #[cfg(feature = "native-workbench")]
+    state.workbenches.consume_plan(_webview.label(), &plan_id)?;
     state.transfers.start_directory(&plan_id, &conflict).await
 }
 #[tauri::command]
@@ -1157,6 +1194,11 @@ fn updater_settings() -> Option<(&'static str, &'static str)> {
     Some((key, endpoint))
 }
 
+#[tauri::command]
+fn workspace_enabled() -> bool {
+    cfg!(feature = "native-workbench")
+}
+
 pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -1170,6 +1212,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().pubkey(key).build());
     }
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        workspace_enabled,
         hosts_list,
         host_groups_list,
         host_group_change,
@@ -1239,6 +1282,17 @@ pub fn run() {
         backup_import,
         update_config,
     ];
+    #[cfg(feature = "native-workbench")]
+    let workspace_handler = tauri::generate_handler![
+        workspace_windows::workspace_native_snapshot,
+        workspace_windows::workspace_native_register,
+        workspace_windows::workspace_native_layout,
+        workspace_windows::workspace_native_activate,
+        workspace_windows::workspace_native_move,
+        workspace_windows::workspace_native_context,
+        workspace_windows::workspace_native_subscribe,
+        workspace_windows::workspace_native_failure,
+    ];
     let app = builder
         .setup(|app| {
             let state = AppState::new(app.path().app_data_dir()?)?;
@@ -1246,15 +1300,27 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(move |invoke: tauri::ipc::Invoke| {
-            if !monitor_window::command_allowed(
-                invoke.message.webview_ref().label(),
-                invoke.message.command(),
-            ) {
+            let label = invoke.message.webview_ref().label();
+            #[cfg(not(feature = "native-workbench"))]
+            let allowed = monitor_window::command_allowed(label, invoke.message.command());
+            #[cfg(feature = "native-workbench")]
+            let allowed = if label == monitor_window::LABEL {
+                monitor_window::command_allowed(label, invoke.message.command())
+            } else {
+                invoke.message.webview_ref().state::<AppState>().workbenches.authorize(
+                    label, invoke.message.command(), invoke.message.payload(),
+                )
+            };
+            if !allowed {
                 invoke.resolver.reject(AppError::new(
                     "WINDOW_PERMISSION_DENIED",
-                    "This command is unavailable in the monitor window",
+                    "This command is unavailable in this window",
                 ));
                 return true;
+            }
+            #[cfg(feature = "native-workbench")]
+            if invoke.message.command().starts_with("workspace_native_") {
+                return workspace_handler(invoke);
             }
             handler(invoke)
         })
@@ -1263,6 +1329,20 @@ pub fn run() {
     app.run(|handle, event| {
         if let tauri::RunEvent::WindowEvent { label, event, .. } = &event {
             match event {
+                #[cfg(feature = "native-workbench")]
+                tauri::WindowEvent::CloseRequested { api, .. }
+                    if label.starts_with(workspace_windows::WINDOW_PREFIX) =>
+                {
+                    api.prevent_close();
+                    let app = handle.clone();
+                    let label = label.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let state = app.state::<AppState>();
+                        if let Err(error) = state.workbenches.dock_all(&app, &label).await {
+                            eprintln!("Workspace docking failed: {}", error.message);
+                        }
+                    });
+                }
                 tauri::WindowEvent::CloseRequested { api, .. }
                     if label == monitor_window::LABEL =>
                 {
@@ -1282,7 +1362,7 @@ pub fn run() {
                     handle.state::<AppState>().detached_monitor.clear();
                     // A hidden monitor window must not keep the application
                     // alive. Use the normal application exit lifecycle.
-                    if handle.get_webview_window(monitor_window::LABEL).is_some() {
+                    if cfg!(feature = "native-workbench") || handle.get_webview_window(monitor_window::LABEL).is_some() {
                         handle.exit(0);
                     }
                 }

@@ -1,0 +1,806 @@
+//! Native workbench coordinator, behind the explicit native-workbench feature.
+//! Native window/view changes commit ownership only after reparent succeeds.
+use super::{AppState, SessionOwner};
+use serde::{Deserialize, Serialize};
+use shell_ex_core::{
+    error::{AppError, Result},
+    models::{AppSettings, EventSink, TerminalEvent, Workspace},
+};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+use tauri::{
+    ipc::{Channel, InvokeBody},
+    webview::WebviewBuilder,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, State, Webview,
+    WebviewUrl, WebviewWindowBuilder,
+};
+
+const MAIN: &str = "main";
+pub const WINDOW_PREFIX: &str = "workbench-";
+pub const VIEW_PREFIX: &str = "workspace-view-";
+const MAX_PENDING_BYTES: usize = 16 * 1024 * 1024;
+const MAX_PENDING_EVENTS: usize = 4096;
+
+fn failure(message: impl Into<String>) -> AppError {
+    AppError::new("WORKSPACE_WINDOW", message)
+}
+fn native_error(error: tauri::Error) -> AppError {
+    failure(error.to_string())
+}
+fn view_label(id: &str) -> String {
+    format!("{VIEW_PREFIX}{id}")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    id: String,
+    host_id: Option<String>,
+    name: String,
+    local: bool,
+    status: String,
+    error: Option<String>,
+    terminal_failure: Option<String>,
+    connected_at: u64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Area {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+impl Area {
+    fn valid(self) -> bool {
+        [self.x, self.y, self.width, self.height]
+            .iter()
+            .all(|v| v.is_finite() && v.abs() <= 100_000.0)
+            && self.width >= 0.0
+            && self.height >= 0.0
+    }
+    fn contains(self, x: f64, y: f64) -> bool {
+        x >= self.x && x <= self.x + self.width && y >= self.y && y <= self.y + self.height
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct TabArea {
+    id: String,
+    area: Area,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Layout {
+    area: Area,
+    strip: Area,
+    tabs: Vec<TabArea>,
+    blocked: bool,
+}
+impl Layout {
+    fn valid(&self) -> bool {
+        self.area.valid()
+            && self.strip.valid()
+            && self.tabs.iter().all(|tab| tab.area.valid())
+    }
+}
+
+#[derive(Clone)]
+struct Group {
+    tabs: Vec<String>,
+    active: Option<String>,
+    layout: Option<Layout>,
+    title: String,
+    connecting: usize,
+}
+impl Group {
+    fn new(title: String) -> Self {
+        Self {
+            tabs: Vec::new(),
+            active: None,
+            layout: None,
+            title,
+            connecting: 0,
+        }
+    }
+    fn remove(&mut self, id: &str) {
+        let index = self.tabs.iter().position(|value| value == id);
+        self.tabs.retain(|value| value != id);
+        if self.active.as_deref() == Some(id) {
+            self.active = index
+                .and_then(|i| self.tabs.get(i.min(self.tabs.len().saturating_sub(1))))
+                .cloned();
+        }
+    }
+    fn insert(&mut self, id: String, before: Option<&str>) -> Result<()> {
+        if before == Some(id.as_str()) {
+            return Ok(());
+        }
+        if before.is_some_and(|anchor| !self.tabs.iter().any(|value| value == anchor)) {
+            return Err(failure("Stale tab insertion target"));
+        }
+        self.tabs.retain(|value| value != &id);
+        let index = before
+            .and_then(|anchor| self.tabs.iter().position(|value| value == anchor))
+            .unwrap_or(self.tabs.len());
+        self.tabs.insert(index, id);
+        Ok(())
+    }
+}
+
+struct Route {
+    window: String,
+    owner: SessionOwner,
+    local: bool,
+    info: Option<SessionInfo>,
+    status: Option<(String, Option<String>)>,
+    channel: Option<Channel<TerminalEvent>>,
+    pending: VecDeque<TerminalEvent>,
+    pending_bytes: usize,
+    failed: bool,
+    created: Instant,
+    sudo: HashSet<String>,
+    plans: HashSet<String>,
+}
+impl Route {
+    fn new(window: String, owner: SessionOwner, local: bool) -> Self {
+        Self {
+            window,
+            owner,
+            local,
+            info: None,
+            status: None,
+            channel: None,
+            pending: VecDeque::new(),
+            pending_bytes: 0,
+            failed: false,
+            created: Instant::now(),
+            sudo: HashSet::new(),
+            plans: HashSet::new(),
+        }
+    }
+    fn update_status(&mut self, event: &TerminalEvent) {
+        let status = match event {
+            TerminalEvent::State { state, message, .. } => Some((state.clone(), message.clone())),
+            TerminalEvent::Exit { .. } => Some(("closed".into(), None)),
+            _ => None,
+        };
+        if let Some((status, error)) = status {
+            if let Some(info) = self.info.as_mut() {
+                if info.terminal_failure.is_none() {
+                    info.status = status.clone();
+                    info.error = error.clone();
+                }
+            }
+            self.status = Some((status, error));
+        }
+    }
+    fn push(&mut self, event: TerminalEvent) -> bool {
+        if self.failed {
+            return false;
+        }
+        if let Some(channel) = &self.channel {
+            return channel.send(event).is_ok();
+        }
+        let bytes = match &event {
+            TerminalEvent::Data { data, .. } => data.len(),
+            _ => 256,
+        };
+        if self.pending_bytes.saturating_add(bytes) > MAX_PENDING_BYTES
+            || self.pending.len() >= MAX_PENDING_EVENTS
+        {
+            return false;
+        }
+        self.pending_bytes += bytes;
+        self.pending.push_back(event);
+        true
+    }
+    fn fail(&mut self, message: &str) -> bool {
+        if self.failed {
+            return false;
+        }
+        self.failed = true;
+        self.pending.clear();
+        self.pending_bytes = 0;
+        self.channel = None;
+        if let Some(info) = self.info.as_mut() {
+            info.status = "error".into();
+            info.error = Some(message.into());
+            info.terminal_failure = Some(message.into());
+        }
+        true
+    }
+}
+
+struct Registry {
+    groups: HashMap<String, Group>,
+    routes: HashMap<String, Route>,
+    revision: u64,
+    next_window: u64,
+}
+impl Default for Registry {
+    fn default() -> Self {
+        Self {
+            groups: HashMap::from([(MAIN.into(), Group::new("Shell EX".into()))]),
+            routes: HashMap::new(),
+            revision: 0,
+            next_window: 1,
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowSummary {
+    id: String,
+    title: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowSnapshot {
+    revision: u64,
+    sessions: Vec<SessionInfo>,
+    active_id: Option<String>,
+    windows: Vec<WindowSummary>,
+    total_sessions: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewContext {
+    session: SessionInfo,
+    active: bool,
+    visible: bool,
+    window_id: String,
+    settings: AppSettings,
+    workspace: Workspace,
+}
+
+#[derive(Default)]
+pub struct NativeWorkspaces {
+    registry: Mutex<Registry>,
+    gate: tokio::sync::Mutex<()>,
+}
+impl NativeWorkspaces {
+    fn lock(&self) -> Result<MutexGuard<'_, Registry>> {
+        self.registry.lock().map_err(AppError::internal)
+    }
+    fn shell(&self, label: &str) -> bool {
+        self.lock().is_ok_and(|r| r.groups.contains_key(label))
+    }
+    fn snapshot(&self, label: &str) -> Result<WindowSnapshot> {
+        let r = self.lock()?;
+        let group = r.groups.get(label).ok_or_else(|| failure("Window is no longer registered"))?;
+        let mut windows: Vec<_> = r.groups.iter().map(|(id, group)| WindowSummary {
+            id: id.clone(), title: group.title.clone(),
+        }).collect();
+        windows.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(WindowSnapshot {
+            revision: r.revision,
+            sessions: group.tabs.iter().filter_map(|id| r.routes.get(id)?.info.clone()).collect(),
+            active_id: group.active.clone(),
+            windows,
+            total_sessions: r.routes.values().filter(|route| route.info.is_some()).count(),
+        })
+    }
+    fn session_for_view<'a>(r: &'a Registry, label: &str) -> Option<(&'a str, &'a Route)> {
+        let id = label.strip_prefix(VIEW_PREFIX)?;
+        let (id, route) = r.routes.get_key_value(id)?;
+        route.info.as_ref()?;
+        Some((id.as_str(), route))
+    }
+    pub fn begin_connection(self: &Arc<Self>, label: &str) -> Result<ConnectionGuard> {
+        let mut r = self.lock()?;
+        let group = r.groups.get_mut(label).ok_or_else(|| failure("Unknown connection window"))?;
+        group.connecting += 1;
+        Ok(ConnectionGuard { coordinator: self.clone(), window: label.into() })
+    }
+    pub fn bind(&self, id: &str, label: &str, owner: SessionOwner, local: bool) -> Result<()> {
+        let mut r = self.lock()?;
+        if !r.groups.contains_key(label) {
+            return Err(failure("Connection window closed before registration"));
+        }
+        let route = r.routes.entry(id.into()).or_insert_with(|| Route::new(label.into(), owner, local));
+        if route.window != label || route.local != local || route.failed {
+            return Err(failure("Terminal delivery could not be registered"));
+        }
+        Ok(())
+    }
+    pub fn event_sink(self: &Arc<Self>, window: &str, owner: SessionOwner, local: bool, auth: EventSink) -> EventSink {
+        let coordinator = Arc::downgrade(self);
+        let source = window.to_owned();
+        Arc::new(move |event| {
+            if matches!(event, TerminalEvent::Auth { .. }) {
+                auth(event);
+                return;
+            }
+            let Some(coordinator) = coordinator.upgrade() else { return; };
+            let id = match &event {
+                TerminalEvent::Data { session_id, .. }
+                | TerminalEvent::State { session_id, .. }
+                | TerminalEvent::Exit { session_id, .. } => session_id.clone(),
+                TerminalEvent::Auth { .. } => unreachable!(),
+            };
+            let mut pre_registration = false;
+            let mut close = false;
+            if let Ok(mut registry) = coordinator.lock() {
+                // Drop only stale, unregistered terminal routes. Never expire a
+                // mounted session or a pending active connection.
+                registry.routes.retain(|_, route| route.info.is_some()
+                    || !route.failed && route.created.elapsed() < Duration::from_secs(300));
+                let route = registry.routes.entry(id.clone()).or_insert_with(|| Route::new(source.clone(), owner.clone(), local));
+                if route.failed { return; }
+                route.update_status(&event);
+                pre_registration = route.info.is_none() && !matches!(event, TerminalEvent::Data { .. });
+                if !route.push(event.clone()) {
+                    close = route.fail("Workspace terminal output delivery failed");
+                }
+                registry.revision = registry.revision.wrapping_add(1);
+            }
+            if pre_registration && !close {
+                auth(event);
+            }
+            if close {
+                let owner = owner.clone();
+                tauri::async_runtime::spawn(async move { let _ = owner.close(id).await; });
+            }
+        })
+    }
+    pub fn authorize(&self, label: &str, command: &str, payload: &InvokeBody) -> bool {
+        let Ok(r) = self.lock() else { return false; };
+        let args = match payload { InvokeBody::Json(value) => Some(value), _ => None };
+        let string = |key: &str| args.and_then(|v| v.get(key)).and_then(|v| v.as_str());
+        if r.groups.contains_key(label) {
+            if command == "session_close" {
+                return string("sessionId").and_then(|id| r.routes.get(id)).is_some_and(|route|
+                    route.window == label && args.and_then(|v| v.get("local")).and_then(|v| v.as_bool()) == Some(route.local));
+            }
+            return matches!(command,
+                "workspace_enabled" | "workspace_native_snapshot" | "workspace_native_register" |
+                "workspace_native_layout" | "workspace_native_activate" | "workspace_native_move" |
+                "hosts_list" | "host_groups_list" | "host_group_change" | "host_save" | "host_delete" |
+                "host_secret_status" | "host_secret_delete" | "vault_status" | "vault_initialize" |
+                "vault_unlock" | "vault_lock" | "vault_change_password" | "ssh_probe" | "ssh_trust" |
+                "ssh_connect" | "ssh_auth_respond" | "local_open" | "settings_get" | "settings_save" |
+                "workspace_get" | "workspace_save" | "ssh_config_import" | "hosts_import" |
+                "backup_export" | "backup_import" | "update_config"
+            );
+        }
+        let Some((id, route)) = Self::session_for_view(&r, label) else { return false; };
+        if matches!(command, "workspace_native_context" | "workspace_native_subscribe" | "workspace_native_failure" |
+            "transfers_list" | "transfer_control" | "transfer_open_local" | "download_destination_exists" |
+            "snippets_list" | "snippet_save" | "snippet_delete" | "tunnels_list" | "tunnel_stop") {
+            return true;
+        }
+        if command == "transfer_start_directory" {
+            return string("planId").is_some_and(|plan| route.plans.contains(plan));
+        }
+        let requested = string("sessionId");
+        if matches!(command, "terminal_write" | "terminal_resize" | "terminal_ack") {
+            return requested == Some(id)
+                && args.and_then(|v| v.get("local")).and_then(|v| v.as_bool()) == Some(route.local);
+        }
+        if route.local { return false; }
+        if command == "sftp_sudo_disable" {
+            return requested == Some(id) && string("contextId").is_some_and(|ctx| route.sudo.contains(ctx));
+        }
+        if matches!(command, "sftp_realpath" | "sftp_list" | "sftp_mkdir" | "sftp_create_file" |
+            "sftp_remove_tree" | "sftp_rename" | "sftp_remove" | "sftp_chmod" | "file_read" | "file_save" |
+            "transfer_start" | "transfer_start_archive" | "transfer_plan_directory") {
+            return requested.is_some_and(|session| session == id || route.sudo.contains(session));
+        }
+        requested == Some(id) && matches!(command, "sftp_sudo_enable" | "monitor_snapshot" | "process_signal" |
+            "docker_list" | "docker_images" | "docker_action" | "docker_logs" | "tunnel_start")
+    }
+    pub fn record_sudo(&self, session_id: &str, context: String) -> Result<()> {
+        let mut r = self.lock()?;
+        r.routes.get_mut(session_id).ok_or_else(|| failure("Sudo owner no longer exists"))?.sudo.insert(context);
+        Ok(())
+    }
+    pub fn remove_sudo(&self, session_id: &str, context: &str) {
+        if let Ok(mut r) = self.lock() {
+            if let Some(route) = r.routes.get_mut(session_id) { route.sudo.remove(context); }
+        }
+    }
+    pub fn record_plan(&self, label: &str, plan: String) -> Result<()> {
+        let mut r = self.lock()?;
+        let id = label.strip_prefix(VIEW_PREFIX).ok_or_else(|| failure("Invalid workspace renderer"))?;
+        r.routes.get_mut(id).ok_or_else(|| failure("Workspace no longer exists"))?.plans.insert(plan);
+        Ok(())
+    }
+    pub fn consume_plan(&self, label: &str, plan: &str) -> Result<()> {
+        let mut r = self.lock()?;
+        let id = label.strip_prefix(VIEW_PREFIX).ok_or_else(|| failure("Invalid workspace renderer"))?;
+        if !r.routes.get_mut(id).is_some_and(|route| route.plans.remove(plan)) {
+            return Err(failure("Directory plan does not belong to this workspace"));
+        }
+        Ok(())
+    }
+    fn apply(&self, app: &AppHandle, label: &str) -> Result<()> {
+        let group = self.lock()?.groups.get(label).cloned().ok_or_else(|| failure("Window is not registered"))?;
+        let window = app.get_window(label).ok_or_else(|| failure("Native window is missing"))?;
+        let scale = window.scale_factor().map_err(native_error)?;
+        let size = window.inner_size().map_err(native_error)?;
+        for id in &group.tabs {
+            let Some(view) = app.get_webview(&view_label(id)) else { continue; };
+            if view.window().label() != label {
+                return Err(failure("Workspace native parent does not match ownership"));
+            }
+            let visible = group.active.as_ref() == Some(id)
+                && group.layout.as_ref().is_some_and(|layout| !layout.blocked && layout.area.width > 1.0 && layout.area.height > 1.0);
+            if visible {
+                let area = group.layout.as_ref().unwrap().area;
+                let max_width = size.width as f64 / scale;
+                let max_height = size.height as f64 / scale;
+                let x = area.x.clamp(0.0, max_width);
+                let y = area.y.clamp(0.0, max_height);
+                let width = area.width.min(max_width - x);
+                let height = area.height.min(max_height - y);
+                if width < 1.0 || height < 1.0 {
+                    view.hide().map_err(native_error)?;
+                    continue;
+                }
+                view.set_position(LogicalPosition::new(x, y)).map_err(native_error)?;
+                view.set_size(LogicalSize::new(width, height)).map_err(native_error)?;
+                view.show().map_err(native_error)?;
+            } else {
+                view.hide().map_err(native_error)?;
+            }
+        }
+        Ok(())
+    }
+    fn create_window(&self, app: &AppHandle, source: &str) -> Result<String> {
+        let id = format!("{WINDOW_PREFIX}{}", uuid::Uuid::new_v4());
+        let title = {
+            let mut r = self.lock()?;
+            r.next_window += 1;
+            let title = format!("Shell EX · {}", r.next_window);
+            r.groups.insert(id.clone(), Group::new(title.clone()));
+            title
+        };
+        match WebviewWindowBuilder::new(app, &id, WebviewUrl::App("index.html".into()))
+            .title(title)
+            .inner_size(1200.0, 800.0)
+            .min_inner_size(760.0, 520.0)
+            .visible(false)
+            .build() {
+            Ok(window) => {
+                // Native coordinates, including negative multi-display coordinates.
+                // Wayland can reject programmatic placement; creation is still valid.
+                if let Some(source) = app.get_window(source) {
+                    if let Ok(cursor) = source.cursor_position() {
+                        let mut x = cursor.x - 100.0;
+                        let mut y = cursor.y - 30.0;
+                        if let Ok(monitors) = source.available_monitors() {
+                            if let Some(monitor) = monitors.iter().find(|m| {
+                                let p = m.position(); let s = m.size();
+                                cursor.x >= p.x as f64 && cursor.x < p.x as f64 + s.width as f64
+                                    && cursor.y >= p.y as f64 && cursor.y < p.y as f64 + s.height as f64
+                            }) {
+                                let p = monitor.position(); let s = monitor.size();
+                                let w = window.outer_size().map(|v| v.width).unwrap_or(900);
+                                let h = window.outer_size().map(|v| v.height).unwrap_or(600);
+                                x = x.clamp(p.x as f64, p.x as f64 + s.width.saturating_sub(w) as f64);
+                                y = y.clamp(p.y as f64, p.y as f64 + s.height.saturating_sub(h) as f64);
+                            }
+                        }
+                        let _ = window.set_position(PhysicalPosition::new(x as i32, y as i32));
+                    }
+                }
+                Ok(id)
+            }
+            Err(error) => {
+                self.lock()?.groups.remove(&id);
+                Err(native_error(error))
+            }
+        }
+    }
+    fn retire_empty(&self, app: &AppHandle, label: &str) {
+        if label == MAIN { return; }
+        let retired = if let Ok(mut r) = self.lock() {
+            let empty = r.groups.get(label).is_some_and(|g| g.tabs.is_empty() && g.connecting == 0)
+                && !r.routes.values().any(|route| route.window == label);
+            if empty { r.groups.remove(label); r.revision = r.revision.wrapping_add(1); }
+            empty
+        } else { false };
+        if retired {
+            if let Some(window) = app.get_webview_window(label) {
+                let _ = window.hide();
+                // Let the move invocation resolve before destroying its shell.
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    let _ = window.destroy();
+                });
+            }
+        }
+    }
+    fn target_at_cursor(&self, app: &AppHandle, source: &str) -> Result<Option<(String, Option<String>)>> {
+        let window = app.get_window(source).ok_or_else(|| failure("Source window is missing"))?;
+        let cursor = window.cursor_position().map_err(native_error)?;
+        let groups = self.lock()?.groups.clone();
+        let mut matches = Vec::new();
+        for (id, group) in groups {
+            let Some(layout) = group.layout else { continue; };
+            if layout.blocked { continue; }
+            let Some(target) = app.get_window(&id) else { continue; };
+            if !target.is_visible().unwrap_or(false) || target.is_minimized().unwrap_or(false) { continue; }
+            let (Ok(origin), Ok(scale)) = (target.inner_position(), target.scale_factor()) else { continue; };
+            let x = (cursor.x - origin.x as f64) / scale;
+            let y = (cursor.y - origin.y as f64) / scale;
+            if layout.strip.contains(x, y) {
+                let before = layout.tabs.iter().find(|tab| group.tabs.contains(&tab.id)
+                    && x < tab.area.x + tab.area.width / 2.0).map(|tab| tab.id.clone());
+                matches.push((target.is_focused().unwrap_or(false), id, before));
+            }
+        }
+        matches.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        Ok(matches.into_iter().next().map(|(_, id, before)| (id, before)))
+    }
+    fn move_one(&self, app: &AppHandle, source: &str, id: &str, target: &str, before: Option<&str>) -> Result<()> {
+        let (source_original, target_original) = {
+            let r = self.lock()?;
+            if !r.routes.get(id).is_some_and(|route| route.window == source && route.info.is_some()) {
+                return Err(failure("Session is not owned by the source window"));
+            }
+            let a = r.groups.get(source).cloned().ok_or_else(|| failure("Source window is missing"))?;
+            let b = r.groups.get(target).cloned().ok_or_else(|| failure("Target window is missing"))?;
+            (a, b)
+        };
+        if source == target {
+            let mut r = self.lock()?;
+            r.groups.get_mut(source).unwrap().insert(id.into(), before)?;
+            r.revision = r.revision.wrapping_add(1);
+            return Ok(());
+        }
+        let mut source_next = source_original.clone();
+        let mut target_next = target_original.clone();
+        source_next.remove(id);
+        target_next.insert(id.into(), before)?;
+        target_next.active = Some(id.into());
+        let view = app.get_webview(&view_label(id)).ok_or_else(|| failure("Workspace view is missing"))?;
+        let old_window = app.get_window(source).ok_or_else(|| failure("Source native window is missing"))?;
+        let new_window = app.get_window(target).ok_or_else(|| failure("Target native window is missing"))?;
+        if view.window().label() != source {
+            return Err(failure("Native view ownership mismatch"));
+        }
+        if let Err(error) = view.reparent(&new_window) {
+            let _ = view.reparent(&old_window);
+            return Err(native_error(error));
+        }
+        {
+            let mut r = self.lock()?;
+            r.routes.get_mut(id).unwrap().window = target.into();
+            r.groups.insert(source.into(), source_next);
+            r.groups.insert(target.into(), target_next);
+            r.revision = r.revision.wrapping_add(1);
+        }
+        let result = self.apply(app, source).and_then(|_| self.apply(app, target));
+        if let Err(error) = result {
+            if view.reparent(&old_window).is_ok() {
+                let mut r = self.lock()?;
+                r.routes.get_mut(id).unwrap().window = source.into();
+                r.groups.insert(source.into(), source_original);
+                r.groups.insert(target.into(), target_original);
+                r.revision = r.revision.wrapping_add(1);
+                drop(r);
+                let _ = self.apply(app, source);
+                let _ = self.apply(app, target);
+                return Err(error);
+            }
+            // Reparent succeeded but layout and rollback failed. Do not
+            // destroy either window or reconnect; leave the native owner recorded.
+            let _ = new_window.show();
+            return Err(failure("Workspace moved but native layout recovery failed; both windows retained"));
+        }
+        let _ = new_window.show();
+        let _ = new_window.set_focus();
+        self.retire_empty(app, source);
+        Ok(())
+    }
+    pub async fn forget(&self, app: &AppHandle, id: &str) {
+        let _gate = self.gate.lock().await;
+        let window = if let Ok(mut r) = self.lock() {
+            let window = r.routes.remove(id).map(|route| route.window);
+            if let Some(label) = &window {
+                if let Some(group) = r.groups.get_mut(label) { group.remove(id); }
+                r.revision = r.revision.wrapping_add(1);
+            }
+            window
+        } else { None };
+        if let Some(view) = app.get_webview(&view_label(id)) { let _ = view.close(); }
+        if let Some(label) = window {
+            let _ = self.apply(app, &label);
+            self.retire_empty(app, &label);
+        }
+    }
+    pub async fn dock_all(&self, app: &AppHandle, label: &str) -> Result<()> {
+        let _gate = self.gate.lock().await;
+        let group = self.lock()?.groups.get(label).cloned().ok_or_else(|| failure("Window is not registered"))?;
+        if group.connecting > 0 || self.lock()?.routes.values().any(|r| r.window == label && r.info.is_none()) {
+            return Err(failure("Complete the current connection before closing this window"));
+        }
+        for id in group.tabs { self.move_one(app, label, &id, MAIN, None)?; }
+        self.retire_empty(app, label);
+        Ok(())
+    }
+}
+
+pub struct ConnectionGuard {
+    coordinator: Arc<NativeWorkspaces>,
+    window: String,
+}
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        if let Ok(mut r) = self.coordinator.lock() {
+            if let Some(group) = r.groups.get_mut(&self.window) {
+                group.connecting = group.connecting.saturating_sub(1);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub fn workspace_native_snapshot(webview: Webview, state: State<'_, AppState>) -> Result<WindowSnapshot> {
+    state.workbenches.snapshot(webview.label())
+}
+
+#[tauri::command]
+pub async fn workspace_native_register(app: AppHandle, webview: Webview, state: State<'_, AppState>, mut session: SessionInfo) -> Result<WindowSnapshot> {
+    let coordinator = &state.workbenches;
+    let _gate = coordinator.gate.lock().await;
+    let label = webview.label().to_owned();
+    if !coordinator.shell(&label) || uuid::Uuid::parse_str(&session.id).is_err() || session.name.len() > 4096 {
+        return Err(failure("Invalid workspace registration"));
+    }
+    let id = session.id.clone();
+    {
+        let mut r = coordinator.lock()?;
+        let route = r.routes.get_mut(&id).ok_or_else(|| failure("Terminal route is missing"))?;
+        if route.window != label || route.local != session.local || route.info.is_some() || route.failed {
+            return Err(failure("Terminal route is not available for this window"));
+        }
+        if let Some((status, error)) = route.status.clone() { session.status = status; session.error = error; }
+        route.info = Some(session);
+    }
+    let window = app.get_window(&label).ok_or_else(|| failure("Source native window is missing"))?;
+    let child = window.add_child(
+        WebviewBuilder::new(view_label(&id), WebviewUrl::App("index.html".into())),
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(1.0, 1.0),
+    );
+    if let Err(error) = child {
+        if let Some(route) = coordinator.lock()?.routes.get_mut(&id) { route.info = None; }
+        return Err(native_error(error));
+    }
+    let child = child.unwrap();
+    let _ = child.hide();
+    {
+        let mut r = coordinator.lock()?;
+        let group = r.groups.get_mut(&label).ok_or_else(|| failure("Window closed during registration"))?;
+        group.insert(id.clone(), None)?;
+        group.active = Some(id);
+        r.revision = r.revision.wrapping_add(1);
+    }
+    coordinator.apply(&app, &label)?;
+    coordinator.snapshot(&label)
+}
+
+#[tauri::command]
+pub async fn workspace_native_layout(app: AppHandle, webview: Webview, state: State<'_, AppState>, layout: Layout) -> Result<()> {
+    if !layout.valid() { return Err(failure("Invalid native workspace geometry")); }
+    let coordinator = &state.workbenches;
+    let _gate = coordinator.gate.lock().await;
+    let label = webview.label();
+    coordinator.lock()?.groups.get_mut(label).ok_or_else(|| failure("Window is not registered"))?.layout = Some(layout);
+    coordinator.apply(&app, label)
+}
+
+#[tauri::command]
+pub async fn workspace_native_activate(app: AppHandle, webview: Webview, state: State<'_, AppState>, session_id: String) -> Result<WindowSnapshot> {
+    let coordinator = &state.workbenches;
+    let _gate = coordinator.gate.lock().await;
+    let label = webview.label();
+    {
+        let mut r = coordinator.lock()?;
+        let group = r.groups.get_mut(label).ok_or_else(|| failure("Window is not registered"))?;
+        if !group.tabs.contains(&session_id) { return Err(failure("Session belongs to another window")); }
+        group.active = Some(session_id);
+        r.revision = r.revision.wrapping_add(1);
+    }
+    coordinator.apply(&app, label)?;
+    coordinator.snapshot(label)
+}
+
+#[tauri::command]
+pub async fn workspace_native_move(app: AppHandle, webview: Webview, state: State<'_, AppState>, session_id: String, target: Option<String>, before: Option<String>) -> Result<()> {
+    let coordinator = &state.workbenches;
+    let _gate = coordinator.gate.lock().await;
+    let source = webview.label();
+    if !coordinator.lock()?.routes.get(&session_id).is_some_and(|route| route.window == source && route.info.is_some()) {
+        return Err(failure("Session belongs to another window"));
+    }
+    let hit = if target.is_none() { coordinator.target_at_cursor(&app, source)? } else { None };
+    let (target, before, created) = match (target, hit) {
+        (Some(target), _) if target != "new" => (target, before, false),
+        (None, Some((target, before))) => (target, before, false),
+        _ => (coordinator.create_window(&app, source)?, None, true),
+    };
+    let result = coordinator.move_one(&app, source, &session_id, &target, before.as_deref());
+    if result.is_err() && created { coordinator.retire_empty(&app, &target); }
+    result
+}
+
+#[tauri::command]
+pub fn workspace_native_context(webview: Webview, state: State<'_, AppState>) -> Result<ViewContext> {
+    let r = state.workbenches.lock()?;
+    let (id, route) = NativeWorkspaces::session_for_view(&r, webview.label()).ok_or_else(|| failure("Workspace renderer is not registered"))?;
+    let group = r.groups.get(&route.window).ok_or_else(|| failure("Workspace owner is missing"))?;
+    let active = group.active.as_deref() == Some(id);
+    let visible = active && group.layout.as_ref().is_some_and(|layout| !layout.blocked);
+    Ok(ViewContext {
+        session: route.info.clone().unwrap(),
+        active, visible, window_id: route.window.clone(),
+        settings: state.store.settings()?,
+        workspace: state.store.preference("workspace")?,
+    })
+}
+
+#[tauri::command]
+pub fn workspace_native_subscribe(webview: Webview, state: State<'_, AppState>, on_event: Channel<TerminalEvent>) -> Result<()> {
+    let mut r = state.workbenches.lock()?;
+    let id = webview.label().strip_prefix(VIEW_PREFIX).ok_or_else(|| failure("Invalid renderer"))?;
+    let route = r.routes.get_mut(id).ok_or_else(|| failure("Unknown terminal route"))?;
+    if route.info.is_none() || route.channel.is_some() || route.failed {
+        return Err(failure("Terminal consumer already assigned or closed"));
+    }
+    while let Some(event) = route.pending.pop_front() {
+        if on_event.send(event).is_err() {
+            let owner = route.owner.clone();
+            let id = id.to_owned();
+            route.fail("Terminal subscription delivery failed");
+            tauri::async_runtime::spawn(async move { let _ = owner.close(id).await; });
+            return Err(failure("Terminal subscription failed"));
+        }
+    }
+    route.pending_bytes = 0;
+    route.channel = Some(on_event);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn workspace_native_failure(webview: Webview, state: State<'_, AppState>, message: String) -> Result<()> {
+    let (id, owner) = {
+        let mut r = state.workbenches.lock()?;
+        let id = webview.label().strip_prefix(VIEW_PREFIX).ok_or_else(|| failure("Invalid renderer"))?.to_owned();
+        let route = r.routes.get_mut(&id).ok_or_else(|| failure("Unknown terminal route"))?;
+        if !route.fail(&message.chars().take(1000).collect::<String>()) { return Ok(()); }
+        let owner = route.owner.clone();
+        r.revision = r.revision.wrapping_add(1);
+        (id, owner)
+    };
+    owner.close(id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn groups_keep_unique_tabs_and_neighbor_on_removal() {
+        let mut group = Group::new("Fixture".into());
+        group.insert("a".into(), None).unwrap();
+        group.insert("b".into(), None).unwrap();
+        group.insert("c".into(), Some("b")).unwrap();
+        assert_eq!(group.tabs, ["a", "c", "b"]);
+        group.active = Some("c".into());
+        group.remove("c");
+        assert_eq!(group.active.as_deref(), Some("b"));
+        assert!(group.insert("a".into(), Some("missing")).is_err());
+        assert_eq!(group.tabs, ["a", "b"]);
+        group.insert("a".into(), None).unwrap();
+        assert_eq!(group.tabs, ["b", "a"]);
+    }
+}
