@@ -140,6 +140,11 @@ test("manager opens independent sessions from one saved host and keeps the works
   expect(firstCurve).toBeTruthy();
   await expect(activeMonitor.locator(".monitor-card h4").first()).toHaveCSS("user-select", "none");
   await expect(activeMonitor.locator(".monitor-card dt").first()).toHaveCSS("user-select", "none");
+  for (const selector of [".monitor-summary-grid dd", ".monitor-uptime", ".monitor-load", ".monitor-metric-heading strong"]) {
+    const values = activeMonitor.locator(selector);
+    expect(await values.count(), selector).toBeGreaterThan(0);
+    for (const value of await values.all()) await expect(value).toHaveCSS("user-select", "none");
+  }
   await expect(page.locator(".session-tab.selected > span").last()).toHaveCSS("user-select", "none");
   await expect(page.locator(".panel-tabs button").first()).toHaveCSS("user-select", "none");
   await expect(filePanel.locator("thead th").first()).toHaveCSS("user-select", "none");

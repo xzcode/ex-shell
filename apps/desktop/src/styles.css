@@ -3393,8 +3393,7 @@ button, button *, label, label > span,
 input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="file"]),
 textarea, [contenteditable="true"], pre, .selectable-text,
 .terminal-view, .monaco-editor, .logs-output,
-.error-box > span, .toast > span, .monitor-card dd,
-.monitor-load, .monitor-uptime, .monitor-metric-heading > strong {
+.error-box > span, .toast > span {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -3410,3 +3409,12 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .monitor-mount-capacity > strong, .monitor-mount-capacity > small, .monitor-mount-used { display: block; font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .monitor-mount-capacity > strong { color: var(--text); font-weight: 600; }
 .monitor-mount-capacity > small, .monitor-mount-used { color: var(--muted); margin-top: 3px; }
+
+/* Monitoring is a desktop control surface, not a selectable document.
+   Apply to every read-only value as well as labels, in both monitor windows.
+   Actual editable fields (e.g. the process search) retain text selection. */
+.monitor-panel,
+.monitor-panel :not(input, textarea, [contenteditable="true"], [contenteditable="true"] *) {
+  -webkit-user-select: none;
+  user-select: none;
+}

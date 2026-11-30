@@ -69,6 +69,27 @@ test("detached monitor displays storage types, per-device I/O, CPU/RSS sorts and
   const storage=panel.locator(".storage-monitor");
   const rows=storage.locator("tbody tr");
   await expect(rows).toHaveCount(2);
+  // Every read-only telemetry value is UI chrome, not a copy surface.
+  for (const selector of [
+    ".monitor-identity strong", ".monitor-summary-grid dd", ".monitor-uptime",
+    ".monitor-load", ".monitor-metric-heading strong", ".monitor-metric-card small",
+    ".monitor-network-values strong", ".monitor-chart-y span",
+    ".monitor-chart-x span", ".monitor-mount-capacity strong", ".monitor-mount-used",
+  ]) {
+    const values = panel.locator(selector);
+    expect(await values.count(), selector).toBeGreaterThan(0);
+    for (const value of await values.all()) await expect(value).toHaveCSS("user-select", "none");
+  }
+  // Reproduce the actual mouse drag, not just a check of the stylesheet.
+  const systemValue = panel.locator(".monitor-summary-grid dd").first();
+  await systemValue.scrollIntoViewIfNeeded();
+  const bounds = (await systemValue.boundingBox())!;
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await page.mouse.move(bounds.x + 1, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width - 1, bounds.y + bounds.height / 2, { steps: 8 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.getSelection()?.toString() || "")).toBe("");
   // Use the actual df available field, not total minus used (reserved blocks).
   const root = panel.locator(".monitor-metric-card").filter({hasText: "根文件系统"});
   await expect(root.locator('[data-capacity="available"]')).toHaveText("6 KB");
@@ -111,8 +132,13 @@ test("detached monitor displays storage types, per-device I/O, CPU/RSS sorts and
   await expect(table.locator("tbody tr").first()).toContainText("cpu-heavy");
   await dialog.getByRole("button",{name:"下一页",exact:true}).click();
   await expect(table.locator("tbody tr")).toHaveCount(23);
-  await dialog.getByRole("textbox",{name:"搜索进程"}).fill("memory-heavy");
+  const processSearch = dialog.getByRole("textbox",{name:"搜索进程"});
+  await processSearch.fill("memory-heavy");
+  await expect(processSearch).toHaveCSS("user-select", "text");
+  await processSearch.selectText();
+  expect(await processSearch.evaluate((input: HTMLInputElement) => input.selectionEnd! - input.selectionStart!)).toBe("memory-heavy".length);
   await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table.locator("tbody td").first()).toHaveCSS("user-select", "none");
   await expect(table.locator("tbody tr").first()).toContainText("memory-heavy");
   await expect(dialog.getByRole("button",{name:"终止",exact:true})).toHaveCount(0);
   await page.keyboard.press("Escape");
