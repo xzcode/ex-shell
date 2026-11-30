@@ -22,7 +22,8 @@
           ]
         }
       ]
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": false,

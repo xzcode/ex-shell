@@ -45,7 +45,7 @@ jobs:
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
         run: |
           set -o pipefail
-          timeout 90s xvfb-run -a dbus-run-session -- sh -c 'openbox >/tmp/shell-ex-probe-wm.log 2>&1 & exec target/debug/examples/workspace_reparent_probe' 2>&1 | tee probe.log
+          timeout 110s xvfb-run -a dbus-run-session -- sh -c 'openbox >/tmp/shell-ex-probe-wm.log 2>&1 & exec target/debug/examples/workspace_reparent_probe' 2>&1 | tee probe.log
           grep -F WORKSPACE_REPARENT_OK probe.log
       - name: Run actual WKWebView migration
         if: runner.os == 'macOS'
@@ -59,6 +59,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          & target/debug/examples/workspace_reparent_probe.exe 2>&1 | Tee-Object -FilePath probe.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $p = Start-Process -FilePath "target/debug/examples/workspace_reparent_probe.exe" -RedirectStandardOutput "probe.log" -RedirectStandardError "probe-error.log" -PassThru
+          if (-not $p.WaitForExit(110000)) { $p.Kill(); throw "Native probe timed out" }
+          Get-Content probe.log,probe-error.log
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
           if (-not (Select-String -Path probe.log -Pattern WORKSPACE_REPARENT_OK)) { exit 1 }
