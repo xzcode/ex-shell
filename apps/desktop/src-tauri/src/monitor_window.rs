@@ -78,8 +78,13 @@ pub struct DetachedState {
 impl DetachedState {
     #[cfg(feature = "native-workbench")]
     pub(crate) fn belongs_to(&self, owner: &str) -> Result<bool> {
-        Ok(self.context.lock().map_err(AppError::internal)?.as_ref()
-            .and_then(|context| context.owner_window.as_deref()) == Some(owner))
+        Ok(self
+            .context
+            .lock()
+            .map_err(AppError::internal)?
+            .as_ref()
+            .and_then(|context| context.owner_window.as_deref())
+            == Some(owner))
     }
     fn update_active(&self, context: MonitorContext) -> Result<()> {
         context.validate()?;
@@ -189,7 +194,9 @@ fn current_context(state: &AppState) -> Result<Option<MonitorContext>> {
     if let Some(current) = &context {
         if let Some(owner) = &current.owner_window {
             return state.workbenches.monitor_context(
-                owner, &state.store.settings()?, current.language.clone(),
+                owner,
+                &state.store.settings()?,
+                current.language.clone(),
             );
         }
     }
@@ -226,8 +233,12 @@ pub fn hide_and_dock(app: &AppHandle, state: &DetachedState) -> Result<()> {
     if let Some(window) = app.get_webview_window(LABEL) {
         window.hide().map_err(AppError::internal)?;
     }
-    let owner = state.context.lock().map_err(AppError::internal)?
-        .as_ref().and_then(|context| context.owner_window.clone());
+    let owner = state
+        .context
+        .lock()
+        .map_err(AppError::internal)?
+        .as_ref()
+        .and_then(|context| context.owner_window.clone());
     state.clear();
     if let Some(main) = app.get_webview_window(owner.as_deref().unwrap_or("main")) {
         let _ = main.set_focus();

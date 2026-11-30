@@ -234,7 +234,7 @@ export function NativeSessionWorkspace() {
       disposed = true; cancelAnimationFrame(frame); observer.disconnect(); mutations.disconnect();
       window.removeEventListener("resize",schedule);
     };
-  }, [context?.active,context?.secondaryId,context?.split,context?.windowId,notify]);
+  }, [context?.active,context?.secondaryId,context?.split,context?.windowId,context?.visible,notify]);
   async function toggleMonitor() {
     try {
       if (context?.monitorDetached) await api("workspace_native_monitor_dock");

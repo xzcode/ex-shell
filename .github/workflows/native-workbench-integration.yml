@@ -45,3 +45,34 @@ jobs:
         run: cargo test --locked -p shell-ex --features native-workbench --lib workspace_windows::tests
       - name: Confirm production build still compiles without feature
         run: cargo check --locked -p shell-ex
+      - name: Compile actual native smoke executable
+        run: cargo build --locked -p shell-ex --features native-workbench-smoke
+      - name: Run actual workbench lifecycle (Linux X11)
+        if: runner.os == 'Linux'
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          set -o pipefail
+          export SHELL_EX_NATIVE_SMOKE_DIR="$(mktemp -d)"
+          timeout 210s xvfb-run -a dbus-run-session -- target/debug/shell-ex 2>&1 | tee smoke.log
+          grep -F NATIVE_WORKBENCH_SMOKE_OK smoke.log
+      - name: Run actual workbench lifecycle (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -o pipefail
+          export SHELL_EX_NATIVE_SMOKE_DIR="$(mktemp -d)"
+          target/debug/shell-ex 2>&1 | tee smoke.log
+          grep -F NATIVE_WORKBENCH_SMOKE_OK smoke.log
+      - name: Run actual workbench lifecycle (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:SHELL_EX_NATIVE_SMOKE_DIR = Join-Path $env:RUNNER_TEMP ("shell-ex-smoke-" + [guid]::NewGuid())
+          New-Item -ItemType Directory -Path $env:SHELL_EX_NATIVE_SMOKE_DIR | Out-Null
+          $p = Start-Process -FilePath "target/debug/shell-ex.exe" -RedirectStandardOutput "smoke.log" -RedirectStandardError "smoke-error.log" -PassThru
+          if (-not $p.WaitForExit(210000)) { $p.Kill(); throw "Native workbench smoke timed out" }
+          Get-Content smoke.log,smoke-error.log
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          if (-not (Select-String -Path smoke.log -Pattern NATIVE_WORKBENCH_SMOKE_OK)) { exit 1 }

@@ -44,6 +44,18 @@ fn view_label(id: &str) -> String {
     format!("{VIEW_PREFIX}{id}")
 }
 
+fn valid_session_id(id: &str, local: bool) -> bool {
+    let raw = if local {
+        let Some(raw) = id.strip_prefix("local-") else {
+            return false;
+        };
+        raw
+    } else {
+        id
+    };
+    uuid::Uuid::parse_str(raw).is_ok()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
@@ -175,12 +187,19 @@ impl Group {
     }
     fn remove(&mut self, id: &str) {
         let index = self.tabs.iter().position(|value| value == id);
-        self.split_area = None;
+        let previous_secondary = self.secondary().map(str::to_owned);
         self.tabs.retain(|value| value != id);
         if self.active.as_deref() == Some(id) {
+            self.split_area = None;
             self.active = index
                 .and_then(|i| self.tabs.get(i.min(self.tabs.len().saturating_sub(1))))
                 .cloned();
+        }
+        if self.tabs.len() < 2 {
+            self.split = SplitMode::None;
+        }
+        if self.secondary() != previous_secondary.as_deref() {
+            self.split_area = None;
         }
     }
     fn insert(&mut self, id: String, before: Option<&str>) -> Result<()> {
@@ -190,12 +209,15 @@ impl Group {
         if before.is_some_and(|anchor| !self.tabs.iter().any(|value| value == anchor)) {
             return Err(failure("Stale tab insertion target"));
         }
-        self.split_area = None;
+        let previous_secondary = self.secondary().map(str::to_owned);
         self.tabs.retain(|value| value != &id);
         let index = before
             .and_then(|anchor| self.tabs.iter().position(|value| value == anchor))
             .unwrap_or(self.tabs.len());
         self.tabs.insert(index, id);
+        if self.secondary() != previous_secondary.as_deref() {
+            self.split_area = None;
+        }
         Ok(())
     }
 }
@@ -825,6 +847,10 @@ impl NativeWorkspaces {
             false
         };
         if retired {
+            let state = app.state::<AppState>();
+            if state.detached_monitor.belongs_to(label).unwrap_or(false) {
+                let _ = super::monitor_window::hide_and_dock(app, &state.detached_monitor);
+            }
             if let Some(window) = app.get_webview_window(label) {
                 let _ = window.hide();
                 // Let the move invocation resolve before destroying its shell.
@@ -1105,7 +1131,7 @@ pub async fn workspace_native_register(
     let _gate = coordinator.gate.lock().await;
     let label = webview.label().to_owned();
     if !coordinator.shell(&label)
-        || uuid::Uuid::parse_str(&session.id).is_err()
+        || !valid_session_id(&session.id, session.local)
         || session.name.len() > 4096
     {
         return Err(failure("Invalid workspace registration"));
@@ -1347,7 +1373,11 @@ pub async fn workspace_native_monitor_open(
         let r = state.workbenches.lock()?;
         let (id, route) = NativeWorkspaces::session_for_view(&r, webview.label())
             .ok_or_else(|| failure("Workspace renderer is not registered"))?;
-        if r.groups.get(&route.window).and_then(|g| g.active.as_deref()) != Some(id) {
+        if r.groups
+            .get(&route.window)
+            .and_then(|g| g.active.as_deref())
+            != Some(id)
+        {
             return Err(failure("Only the active workspace can detach its monitor"));
         }
         route.window.clone()
@@ -1369,7 +1399,9 @@ pub async fn workspace_native_monitor_dock(
         let r = state.workbenches.lock()?;
         NativeWorkspaces::session_for_view(&r, webview.label())
             .ok_or_else(|| failure("Workspace renderer is not registered"))?
-            .1.window.clone()
+            .1
+            .window
+            .clone()
     };
     if !state.detached_monitor.belongs_to(&owner)? {
         return Err(failure("Detached monitor belongs to another workspace"));
@@ -1402,7 +1434,11 @@ pub fn workspace_native_context(
         active,
         visible,
         terminal_only,
-        split: if secondary_id.is_some() { group.split } else { SplitMode::None },
+        split: if secondary_id.is_some() {
+            group.split
+        } else {
+            SplitMode::None
+        },
         secondary_id,
         monitor_detached: state.detached_monitor.belongs_to(&route.window)?,
         window_id: route.window.clone(),
@@ -1542,15 +1578,36 @@ mod tests {
         group.set_active("a".into());
         group.split = SplitMode::Horizontal;
         group.layout = Some(Layout {
-            area: Area { x: 10.0, y: 80.0, width: 900.0, height: 700.0 },
-            strip: Area { x: 0.0, y: 40.0, width: 900.0, height: 40.0 },
+            area: Area {
+                x: 10.0,
+                y: 80.0,
+                width: 900.0,
+                height: 700.0,
+            },
+            strip: Area {
+                x: 0.0,
+                y: 40.0,
+                width: 900.0,
+                height: 40.0,
+            },
             tabs: vec![],
             blocked: false,
         });
         assert!(group.view_area("b").is_none());
-        group.split_area = Some(("b".into(), Area { x: 600.0, y: 0.0, width: 600.0, height: 400.0 }));
+        group.split_area = Some((
+            "b".into(),
+            Area {
+                x: 600.0,
+                y: 0.0,
+                width: 600.0,
+                height: 400.0,
+            },
+        ));
         let area = group.view_area("b").unwrap();
-        assert_eq!((area.x, area.y, area.width, area.height), (610.0, 80.0, 300.0, 400.0));
+        assert_eq!(
+            (area.x, area.y, area.width, area.height),
+            (610.0, 80.0, 300.0, 400.0)
+        );
         group.layout.as_mut().unwrap().blocked = true;
         assert!(group.view_area("a").is_none() && group.view_area("b").is_none());
         group.layout.as_mut().unwrap().blocked = false;
@@ -1559,6 +1616,17 @@ mod tests {
         assert!(group.view_area("b").is_some());
         group.remove("a");
         assert!(group.secondary().is_none());
+    }
+
+    #[test]
+    fn accepts_actual_local_and_remote_session_ids() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let local = format!("local-{id}");
+        assert!(valid_session_id(&id, false));
+        assert!(valid_session_id(&local, true));
+        assert!(!valid_session_id(&id, true));
+        assert!(!valid_session_id(&local, false));
+        assert!(!valid_session_id("local-../bad", true));
     }
 
     #[test]
@@ -1577,3 +1645,6 @@ mod tests {
         assert_eq!(group.tabs, ["b", "a"]);
     }
 }
+
+#[cfg(feature = "native-workbench-smoke")]
+pub(crate) mod smoke;

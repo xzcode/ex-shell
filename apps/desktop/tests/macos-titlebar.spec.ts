@@ -12,8 +12,16 @@ test("macOS overlay preserves native window controls and limits drag permission"
   expect(main.trafficLightPosition).toEqual({ x: 14, y: 14 });
   const capability = JSON.parse(readFileSync(new URL("../src-tauri/capabilities/mac-titlebar.json", import.meta.url), "utf8"));
   expect(capability.platforms).toEqual(["macOS"]);
-  expect(capability.windows).toEqual(["main"]);
+  expect(capability.webviews).toEqual(["main"]);
+  expect(capability.windows).toBeUndefined();
   expect(capability.permissions).toContain("core:window:allow-start-dragging");
+  const mainCapability = JSON.parse(readFileSync(new URL("../src-tauri/capabilities/main.json", import.meta.url), "utf8"));
+  const childCapability = JSON.parse(readFileSync(new URL("../src-tauri/capabilities/workbench-views.json", import.meta.url), "utf8"));
+  expect(mainCapability.webviews).toEqual(["main"]);
+  expect(mainCapability.windows).toBeUndefined();
+  expect(childCapability.webviews).toEqual(["workspace-view-*"]);
+  expect(childCapability.permissions).not.toContain("core:window:allow-destroy");
+  expect(childCapability.permissions).not.toContain("process:allow-restart");
 });
 
 test("native macOS toolbar reserves traffic-light space without making settings draggable", async ({ page }) => {

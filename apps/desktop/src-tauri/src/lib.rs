@@ -1248,6 +1248,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init());
     let mut context = tauri::generate_context!();
+    #[cfg(feature = "native-workbench-smoke")]
+    {
+        context.config_mut().identifier = "com.xzcode.shell-ex.native-smoke".into();
+    }
     if let Some((key, endpoint)) = updater_settings() {
         context.config_mut().plugins.0.insert(
             "updater".into(),
@@ -1344,8 +1348,14 @@ pub fn run() {
     ];
     let app = builder
         .setup(|app| {
-            let state = AppState::new(app.path().app_data_dir()?)?;
+            #[cfg(not(feature = "native-workbench-smoke"))]
+            let path = app.path().app_data_dir()?;
+            #[cfg(feature = "native-workbench-smoke")]
+            let path = workspace_windows::smoke::data_dir()?;
+            let state = AppState::new(path)?;
             app.manage(state);
+            #[cfg(feature = "native-workbench-smoke")]
+            workspace_windows::smoke::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(move |invoke: tauri::ipc::Invoke| {

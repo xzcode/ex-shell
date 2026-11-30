@@ -167,8 +167,8 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
       </div>
     </>, document.body)}
     {menu && onMove && createPortal(<div className="context-menu session-tab-menu" style={{position:"fixed",left:Math.max(4,Math.min(menu.x,window.innerWidth-230)),top:Math.max(4,Math.min(menu.y,window.innerHeight-200))}}>
-      <button onClick={() => { const id=menu.id;setMenu(null);onMove(id,"new"); }}>{tr("分离到新窗口")}</button>
-      {windows.map(w => <button key={w.id} onClick={() => { const id=menu.id;setMenu(null);onMove(id,w.id); }}>{tr("移动到 {0}",w.title)}</button>)}
+      <button data-window-target="new" onClick={() => { const id=menu.id;setMenu(null);onMove(id,"new"); }}>{tr("分离到新窗口")}</button>
+      {windows.map(w => <button key={w.id} data-window-target={w.id} onClick={() => { const id=menu.id;setMenu(null);onMove(id,w.id); }}>{tr("移动到 {0}",w.title)}</button>)}
     </div>,document.body)}
   </div>;
 }
