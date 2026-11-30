@@ -66,6 +66,7 @@ import workspaceLogo from "../src-tauri/icons/128x128@2x.png";
 import { VaultDialog, type VaultStatus } from "./VaultDialog";
 import { hasDirtyDrafts } from "./drafts";
 import { SessionTabStrip } from "./SessionTabStrip";
+import { NativeShellViewport, type NativeWindowSnapshot } from "./NativeWorkbench";
 import { moveTabBefore, reconcileTabIds } from "./workspaceTabs";
 // Overlay window decorations are macOS-only. Browser previews keep the normal header.
 const macTitlebar = native && (/^Mac/i.test(navigator.platform) || /Macintosh/.test(navigator.userAgent));
@@ -97,7 +98,8 @@ const panelItems = [
   { id: "tunnels", name: "隧道", icon: Network },
   { id: "docker", name: "Docker", icon: Container },
 ];
-export default function App() {
+export default function App({ nativeWorkspaceMode = false, windowId = "main" }: { nativeWorkspaceMode?: boolean; windowId?: string } = {}) {
+  const useMacTitlebar = macTitlebar && windowId === "main";
   const locale = useLocale();
   const [hosts, setHosts] = useState<Host[]>([]);
   const [hostGroups, setHostGroups] = useState<string[]>([]);
@@ -121,6 +123,8 @@ export default function App() {
   const actualMonitorWidth = Math.min(workspace.monitorWidth, maxMonitorWidth);
   const [ready, setReady] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [nativeSnapshot, setNativeSnapshot] = useState<NativeWindowSnapshot>({revision:-1,sessions:[],activeId:null,windows:[],totalSessions:0});
+  const nativeRevision = useRef(-1);
   const [tabOrder, setTabOrder] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
@@ -207,6 +211,67 @@ export default function App() {
       kind === "error" ? 10000 : 5000,
     );
   }, []);
+  const applyNativeSnapshot = useCallback((next: NativeWindowSnapshot) => {
+    if (next.revision < nativeRevision.current) return;
+    if (next.revision === nativeRevision.current) return;
+    nativeRevision.current = next.revision;
+    setNativeSnapshot(next);
+    setSessions(next.sessions);
+    setActiveId(next.activeId);
+    setTabOrder(next.sessions.map(s => s.id));
+    if (next.windowError) notify(next.windowError,"error");
+  }, [notify]);
+  useEffect(() => {
+    if (!nativeWorkspaceMode) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function sync() {
+      try {
+        const next = await api<NativeWindowSnapshot>("workspace_native_snapshot");
+        if (!disposed) applyNativeSnapshot(next);
+      } catch (e) {
+        if (!disposed) notify(errorText(e),"error");
+      }
+      if (!disposed) timer = setTimeout(sync, 250);
+    }
+    void sync();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [nativeWorkspaceMode, applyNativeSnapshot, notify]);
+  useEffect(() => {
+    if (!nativeWorkspaceMode) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function syncShared() {
+      try {
+        const [h,g,s] = await Promise.all([api<Host[]>("hosts_list"),api<string[]>("host_groups_list"),api<AppSettings>("settings_get")]);
+        if (!disposed) {
+          setHosts(previous => JSON.stringify(previous)===JSON.stringify(h)?previous:h);
+          setHostGroups(previous => JSON.stringify(previous)===JSON.stringify(g)?previous:g);
+          setSettings(previous => JSON.stringify(previous)===JSON.stringify(s)?previous:s);
+        }
+      } catch { /* Current window remains usable on a transient shared-state error. */ }
+      if (!disposed) timer = setTimeout(syncShared,2000);
+    }
+    void syncShared();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [nativeWorkspaceMode]);
+  async function registerNativeSession(session: Session) {
+    try {
+      applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_register",{session}));
+    } catch (e) {
+      try { await api("session_close",{sessionId:session.id,local:session.local}); }
+      catch (cleanup) { notify(errorText(cleanup),"error"); }
+      throw e;
+    }
+  }
+  async function moveNativeSession(id: string, target: string | null, before: string | null) {
+    try {
+      await api("workspace_native_move",{sessionId:id,target,before});
+      // Empty secondary windows are retired by the coordinator.
+      const next = await api<NativeWindowSnapshot>("workspace_native_snapshot");
+      applyNativeSnapshot(next);
+    } catch (e) { notify(errorText(e),"error"); }
+  }
   function monitorContext(): MonitorWindowContext {
     return {
       session: active && !active.local && active.status === "connected"
@@ -218,7 +283,7 @@ export default function App() {
     };
   }
   async function detachMonitor() {
-    if (!native || monitorMode !== "docked") return;
+    if (!native || nativeWorkspaceMode || monitorMode !== "docked") return;
     // Stop docked sampling before creating the separate native monitor window.
     setMonitorMode("opening");
     try {
@@ -242,7 +307,7 @@ export default function App() {
     }
   }
   useEffect(() => {
-    if (!native) return;
+    if (!native || nativeWorkspaceMode) return;
     let disposed = false;
     void api<boolean>("monitor_window_is_open").then((open) => {
       if (!disposed && open === true) setMonitorMode("detached");
@@ -250,7 +315,7 @@ export default function App() {
     return () => { disposed = true; };
   }, []);
   useEffect(() => {
-    if (!native || monitorMode !== "detached" || !ready) return;
+    if (!native || nativeWorkspaceMode || monitorMode !== "detached" || !ready) return;
     // Follow the active SSH tab and saved visual preferences without any
     // additional server login or terminal connection.
     void api("monitor_window_update", { context: monitorContext() }).catch((e) => notify(errorText(e), "error"));
@@ -352,7 +417,7 @@ export default function App() {
             clampWidth(Array.isArray(w.transferColumnWidths) ? w.transferColumnWidths[i] : undefined,
               fallback, transferColumnMinimums[i], 1400)),
         });
-        restoreRef.current = w.hostIds || [];
+        restoreRef.current = windowId === "main" ? w.hostIds || [] : [];
         setReady(true);
       })
       .catch((e) => {
@@ -364,10 +429,10 @@ export default function App() {
     document.documentElement.dataset.theme = settings.theme;
   }, [settings.theme]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || nativeWorkspaceMode && windowId !== "main") return;
     const timer = setTimeout(() => {
       // Keep repeated connection IDs: each entry is an independent remote tab.
-      const hostIds = orderedSessions.filter((s) => s.hostId).map((s) => s.hostId!).slice(0, 100);
+      const hostIds = (nativeWorkspaceMode ? nativeSnapshot.globalHostIds || [] : orderedSessions.filter((s) => s.hostId).map((s) => s.hostId!)).slice(0,100);
       const data = {
         ...workspace,
         hostIds: hostIds.length ? hostIds : restoreRef.current,
@@ -376,7 +441,7 @@ export default function App() {
       void api("workspace_save", { workspace: data }).catch(() => {});
     }, 600);
     return () => clearTimeout(timer);
-  }, [workspace, sessions, tabOrder, active?.hostId, ready]);
+  }, [workspace, sessions, tabOrder, active?.hostId, ready, nativeWorkspaceMode, nativeSnapshot.globalHostIds]);
   function onEvent(event: TerminalEvent) {
     if (
       (event.type === "state" &&
@@ -390,7 +455,7 @@ export default function App() {
       setAuthRequests((r) => [...r, event]);
       return;
     }
-    receiveTerminalEvent(event);
+    if (!nativeWorkspaceMode) receiveTerminalEvent(event);
     if (event.type === "state" || event.type === "exit") {
       const status = event.type === "exit" ? "closed" : event.state;
       const error = event.type === "state" ? event.message : undefined;
@@ -595,25 +660,21 @@ export default function App() {
       const sequence = (sessionSequence.current.get(host.id) || 0) + 1;
       if (!source) sessionSequence.current.set(host.id, sequence);
       const tabName = source?.name || (sequence === 1 ? host.name : `${host.name} (${sequence})`);
-      setSessions((list) => [
-        ...list,
-        {
-          id,
-          hostId: host.id,
-          name: tabName,
-          local: false,
-          status: pending?.status || "connected",
-          error: pending?.error,
-          connectedAt: Date.now(),
-        },
-      ]);
-      if (replacesSessionId && source) {
-        setTabOrder(previous => reconcileTabIds(previous, sessionRef.current.map(s => s.id))
-          .map(old => old === replacesSessionId ? id : old));
+      const nextSession: Session = {
+        id, hostId:host.id, name:tabName, local:false, status:pending?.status || "connected",
+        error:pending?.error, connectedAt:Date.now(),
+      };
+      if (nativeWorkspaceMode) {
+        await registerNativeSession(nextSession);
+      } else {
+        setSessions(list => [...list,nextSession]);
+        if (replacesSessionId && source) {
+          setTabOrder(previous => reconcileTabIds(previous, sessionRef.current.map(s => s.id))
+            .map(old => old === replacesSessionId ? id : old));
+        }
+        if (!automatic) await selectSession(id);
+        else if (replacesSessionId && activeRef.current === replacesSessionId) setActiveId(id);
       }
-      if (!automatic) await selectSession(id);
-      else if (replacesSessionId && activeRef.current === replacesSessionId)
-        setActiveId(id);
       restoreRef.current = [];
       setLastConnected(previous => {
         const next = { ...previous, [host.id]: Date.now() };
@@ -642,6 +703,11 @@ export default function App() {
     }
   }
   async function selectSession(id: string) {
+    if (nativeWorkspaceMode) {
+      try { applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_activate",{sessionId:id})); }
+      catch (e) { notify(errorText(e),"error"); }
+      return;
+    }
     if (
       id !== activeId &&
       hasDirtyDrafts() &&
@@ -675,18 +741,9 @@ export default function App() {
         rows: 30,
         onEvent: channel,
       });
-      setSessions((s) => [
-        ...s,
-        {
-          id,
-          hostId: null,
-          name: tr("本地终端"),
-          local: true,
-          status: "connected",
-          connectedAt: Date.now(),
-        },
-      ]);
-      await selectSession(id);
+      const next: Session = {id,hostId:null,name:tr("本地终端"),local:true,status:"connected",connectedAt:Date.now()};
+      if (nativeWorkspaceMode) await registerNativeSession(next);
+      else { setSessions(s => [...s,next]); await selectSession(id); }
       setPalette(false);
       setManagerOpen(false);
     } catch (e) {
@@ -696,7 +753,7 @@ export default function App() {
   async function closeSession(session: Session, force = false) {
     if (
       !force &&
-      (session.status === "connected" || hasDirtyDrafts()) &&
+      (nativeWorkspaceMode || session.status === "connected" || hasDirtyDrafts()) &&
       !(await confirmAction(
         tr("关闭“{0}”会终止此终端和相关隧道，并取消关联传输。{1}", session.name, hasDirtyDrafts() ? tr("编辑器尚有未保存修改，将被放弃。") : ""),
         tr("关闭会话"),
@@ -736,6 +793,11 @@ export default function App() {
       closingSessions.current.delete(session.id);
     }
     forgetTerminal(session.id);
+    if (nativeWorkspaceMode) {
+      // The owning window may have been retired after its last tab closed.
+      try { applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_snapshot")); } catch { /* Native lifecycle owns removal. */ }
+      return;
+    }
     setSessions((s) => s.filter((item) => item.id !== session.id));
     if (activeRef.current === session.id) {
       const others = sessionRef.current.filter((s) => s.id !== session.id);
@@ -746,7 +808,7 @@ export default function App() {
     timers.current.delete(session.id);
   }
   useEffect(() => {
-    if (!settings.autoReconnect || !native) return;
+    if (!settings.autoReconnect || !native || nativeWorkspaceMode) return;
     for (const s of sessions) {
       if (
         s.local ||
@@ -823,7 +885,7 @@ export default function App() {
     return () => document.removeEventListener("keydown", keyHandler);
   });
   useEffect(() => {
-    if (!native) return;
+    if (!native || nativeWorkspaceMode && windowId !== "main") return;
     let unlisten: (() => void) | undefined;
     let disposed = false;
     void import("@tauri-apps/api/window")
@@ -837,7 +899,7 @@ export default function App() {
             timers.current.clear();
           };
           if (
-            !hasDirtyDrafts() &&
+            !nativeWorkspaceMode && !hasDirtyDrafts() &&
             !sessionRef.current.some((s) => s.status === "connected")
           ) {
             cancelReconnects();
@@ -846,7 +908,7 @@ export default function App() {
           event.preventDefault();
           if (
             await confirmAction(
-              hasDirtyDrafts()
+              nativeWorkspaceMode || hasDirtyDrafts()
                 ? tr("编辑器有未保存的修改。退出会放弃修改，关闭会话并取消传输。")
                 : tr("退出将关闭所有终端和隧道，并取消正在运行的传输。请确认重要任务已保存。"),
               tr("退出 Shell EX"),
@@ -880,7 +942,8 @@ export default function App() {
   async function deleteHosts(targets: Host[]) {
     if (!targets.length) return;
     const ids = new Set(targets.map(h => h.id));
-    if (targets.some(h => connecting.has(h.id)) || sessionRef.current.some(s => s.hostId && ids.has(s.hostId))) {
+    if (targets.some(h => connecting.has(h.id)) || sessionRef.current.some(s => s.hostId && ids.has(s.hostId))
+        || nativeWorkspaceMode && nativeSnapshot.globalHostIds?.some(id => ids.has(id))) {
       notify(tr("请先关闭此主机的会话。"), "info");
       return;
     }
@@ -932,8 +995,8 @@ export default function App() {
   return (
     <div className="app-shell">
       <header
-        className={`titlebar${macTitlebar ? " mac-titlebar" : ""}`}
-        data-tauri-drag-region={macTitlebar ? "" : undefined}
+        className={`titlebar${useMacTitlebar ? " mac-titlebar" : ""}`}
+        data-tauri-drag-region={useMacTitlebar ? "" : undefined}
       >
         <div className="brand">
           <span className="brand-mark">›_</span>
@@ -943,7 +1006,7 @@ export default function App() {
         <button className="button secondary small manage-hosts-button" onClick={() => setManagerOpen(true)}>
           <Server size={15} />{tr("连接管理")}
         </button>
-        {macTitlebar && <div className="titlebar-drag" data-tauri-drag-region="" aria-hidden="true" />}
+        {useMacTitlebar && <div className="titlebar-drag" data-tauri-drag-region="" aria-hidden="true" />}
         <div className="header-actions">
           <IconButton
             title={tr("快速查找主机和操作 ⌘K")}
@@ -966,7 +1029,10 @@ export default function App() {
           </IconButton>
         </div>
       </header>
-      <div className="workspace-shell" ref={mainArea}>
+      {nativeWorkspaceMode ? <NativeShellViewport snapshot={nativeSnapshot} windowId={windowId}
+        onSelect={id => void selectSession(id)} onClose={session => void closeSession(session)}
+        onNew={() => setManagerOpen(true)} onMove={(id,target,before) => void moveNativeSession(id,target,before)}
+        notify={notify} connecting={connecting.size}/> : <div className="workspace-shell" ref={mainArea}>
         {panelSessions.map(s => (
           <MonitorPanel key={s?.id ?? "__empty"}
             visible={workspace.monitorVisible && monitorMode === "docked" && (s?.id ?? null) === (active?.id ?? null)}
@@ -1204,8 +1270,8 @@ export default function App() {
                 </>
               )}
         </main>
-      </div>
-      <footer className="statusbar">
+      </div>}
+      {!nativeWorkspaceMode && <footer className="statusbar">
         <div>
           <ShieldCheck size={12} />
           <span>
@@ -1256,7 +1322,7 @@ export default function App() {
             <PanelLeft size={13} />
           </IconButton>
         </div>
-      </footer>
+      </footer>}
       {managerOpen && (
         <HostManager
           hosts={hosts} groups={moveGroups} lastConnected={lastConnected}

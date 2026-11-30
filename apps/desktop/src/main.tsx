@@ -1,7 +1,9 @@
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { DetachedMonitor } from "./DetachedMonitor";
-import { native } from "./api";
+import { api, native } from "./api";
+import { NativeSessionWorkspace } from "./NativeWorkbench";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./styles.css";
 // Suppress the browser/WebView context menu in every application window.
@@ -9,5 +11,15 @@ import "./styles.css";
 // continue receiving the event and can display their own menus.
 document.addEventListener("contextmenu", (event) => event.preventDefault(), { capture: true });
 
-const isMonitor = native && getCurrentWindow().label === "monitor";
-ReactDOM.createRoot(document.getElementById("root")!).render(isMonitor ? <DetachedMonitor /> : <App />);
+const root = ReactDOM.createRoot(document.getElementById("root")!);
+async function start() {
+  const windowId = native ? getCurrentWindow().label : "main";
+  const label = native ? getCurrentWebview().label : "main";
+  if (label === "monitor") { root.render(<DetachedMonitor/>); return; }
+  if (label.startsWith("workspace-view-")) { root.render(<NativeSessionWorkspace/>); return; }
+  if (native) {
+    const enabled = await api<boolean>("workspace_enabled").catch(() => false);
+    root.render(<App nativeWorkspaceMode={enabled === true} windowId={windowId}/>);
+  } else root.render(<App/>);
+}
+void start();

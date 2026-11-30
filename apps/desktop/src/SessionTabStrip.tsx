@@ -8,18 +8,31 @@ import { TAB_DRAG_THRESHOLD, tabDropTarget } from "./workspaceTabs";
 type Drag = { id: string; name: string; pointerId: number; startX: number; startY: number; x: number; y: number; moved: boolean; node: HTMLElement };
 type Preview = ReturnType<typeof tabDropTarget> & { id: string; name: string; x: number; y: number; top: number; height: number };
 
-export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReorder }: {
+export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReorder, onDetach, onMove, windows = [] }: {
   sessions: readonly Session[];
   activeId: string | null;
   onSelect: (id: string) => void;
   onClose: (session: Session) => void;
   onReorder: (id: string, before: string | null) => void;
+  onDetach?: (id: string) => void;
+  onMove?: (id: string, target: string) => void;
+  windows?: {id:string;title:string}[];
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const candidate = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
   const reorder = useRef(onReorder);
   reorder.current = onReorder;
+  const detach = useRef(onDetach);
+  detach.current = onDetach;
+  const [menu, setMenu] = useState<{id:string;x:number;y:number} | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: PointerEvent) => { if (!(e.target instanceof Element) || !e.target.closest(".session-tab-menu")) setMenu(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
+    window.addEventListener("pointerdown",close,true); window.addEventListener("keydown",key);
+    return () => { window.removeEventListener("pointerdown",close,true); window.removeEventListener("keydown",key); };
+  }, [menu]);
   const [preview, setPreview] = useState<Preview | null>(null);
 
   useEffect(() => {
@@ -45,6 +58,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
         suppressClick.current = true;
         const target = commit ? measure(drag) : null;
         if (target && !target.outside) reorder.current(drag.id, target.before);
+        else if (target?.outside) detach.current?.(drag.id);
       }
       try { if (drag.node.hasPointerCapture(drag.pointerId)) drag.node.releasePointerCapture(drag.pointerId); } catch { /* Node may have closed. */ }
       setPreview(null);
@@ -129,6 +143,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
       sessions.map((session, index) => <div key={session.id} data-session-tab-id={session.id}
         className={"session-tab" + (session.id === activeId ? " selected" : "") + (preview?.id === session.id ? " dragging" : "")}
         tabIndex={0} onPointerDown={event => start(event, session)} onClick={() => onSelect(session.id)}
+        onContextMenu={event => { if (onMove) { event.preventDefault(); setMenu({id:session.id,x:event.clientX,y:event.clientY}); } }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(session.id); }
@@ -148,8 +163,12 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
         style={{ left: preview.markerX, top: preview.top, height: preview.height }}/>}
       <div className="session-tab-drag-preview" aria-hidden="true"
         style={{ left: Math.max(4, Math.min(preview.x + 14, window.innerWidth - 240)), top: Math.max(4, Math.min(preview.y + 15, window.innerHeight - 55)) }}>
-        <span>{preview.name}</span>{preview.outside && <small>{tr("移回标签栏继续排序")}</small>}
+        <span>{preview.name}</span>{preview.outside && <small>{tr(onDetach ? "松开以移动到独立窗口" : "移回标签栏继续排序")}</small>}
       </div>
     </>, document.body)}
+    {menu && onMove && createPortal(<div className="context-menu session-tab-menu" style={{position:"fixed",left:Math.max(4,Math.min(menu.x,window.innerWidth-230)),top:Math.max(4,Math.min(menu.y,window.innerHeight-200))}}>
+      <button onClick={() => { const id=menu.id;setMenu(null);onMove(id,"new"); }}>{tr("分离到新窗口")}</button>
+      {windows.map(w => <button key={w.id} onClick={() => { const id=menu.id;setMenu(null);onMove(id,w.id); }}>{tr("移动到 {0}",w.title)}</button>)}
+    </div>,document.body)}
   </div>;
 }

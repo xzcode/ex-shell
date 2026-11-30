@@ -3429,3 +3429,12 @@ textarea, [contenteditable="true"], pre, .selectable-text,
   box-shadow: 0 5px 18px #0004; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .session-tab-drag-preview > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-tab-drag-preview > small { color: var(--muted); font-size: 10px; }
+
+/* Opt-in native workbench: the shell contains only native child placement and tabs. */
+.native-workbench-shell { min-height:0; flex:1; display:flex; flex-direction:column; }
+.native-workspace-viewport { flex:1; min-height:0; position:relative; background:var(--terminal); }
+.native-session-view { display:flex; flex-direction:column; height:100%; min-height:0; width:100%; background:var(--bg); }
+.native-session-view > .workspace-shell { flex:1; min-height:0; }
+.native-view-loading { height:100%; display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--bg); }
+.native-workspace-toast { position:fixed; z-index:150; bottom:34px; right:14px; max-width:360px; display:flex; align-items:center; padding:8px; background:var(--panel); border:1px solid var(--border); border-radius:4px; }
+.session-tab-menu { z-index:150; min-width:180px; max-height:calc(100vh - 20px); overflow:auto; }

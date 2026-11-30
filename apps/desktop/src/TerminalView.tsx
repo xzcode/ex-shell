@@ -180,6 +180,7 @@ export function TerminalView({
       f.fit();
     };
     const sizeEvent = t.onResize(({ cols, rows }) => {
+      if (!current.current.visible) return;
       void api("terminal_resize", {
         sessionId: session.id,
         cols,
@@ -244,6 +245,7 @@ export function TerminalView({
     for (const e of pending.get(session.id) || []) consume(e);
     pending.delete(session.id);
     const data = t.onData((value) => {
+      if (!current.current.visible || current.current.status !== "connected") return;
       void sendTerminalInput(session.id, value, session.local).catch((e) =>
         current.current.notify(errorText(e), "error"),
       );

@@ -63,6 +63,7 @@ export function FilePanel({
   session,
   active = true,
   visible = true,
+  retainInactiveEditor = false,
   notify,
   onTransfer,
   treeWidth,
@@ -73,6 +74,7 @@ export function FilePanel({
   session: Session | null;
   active?: boolean;
   visible?: boolean;
+  retainInactiveEditor?: boolean;
   notify: Notify;
   onTransfer: () => void;
   treeWidth: number;
@@ -197,7 +199,7 @@ export function FilePanel({
     setSudoDialog(null);
     setSudoPassword("");
     setMenu(null);
-    setEditing(null);
+    if (!retainInactiveEditor || sudoContext) setEditing(null);
     setOperation(null);
     setDirectoryPlan(null);
   }, [active]);
@@ -1125,7 +1127,7 @@ export function FilePanel({
           </Field>
         </Modal>
       )}
-      {active && editing && (
+      {(active || retainInactiveEditor) && editing && (
         <Suspense
           fallback={
             <div className="editor-loading">

@@ -835,5 +835,8 @@ export const en: Readonly<Record<string, string>> = {
   "剩余可用": "Available",
   "剩余可用 / 总量": "Available / Total",
   "总容量": "Total",
-  "移回标签栏继续排序": "Move back to the tab strip to reorder"
+  "移回标签栏继续排序": "Move back to the tab strip to reorder",
+  "松开以移动到独立窗口": "Release to move to a separate window",
+  "分离到新窗口": "Detach to new window",
+  "移动到 {0}": "Move to {0}"
 };
