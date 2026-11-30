@@ -803,13 +803,22 @@ impl NativeWorkspaces {
                 .get(target)
                 .cloned()
                 .ok_or_else(|| failure("Target window is missing"))?;
-            if source != target && b.active.as_deref().is_some_and(|active| {
-                active != id && r.routes.get(active).is_some_and(|route| route.dirty && !route.sudo.is_empty())
-            }) {
-                return Err(failure("Save or close the elevated file editor in the target window first"));
+            if source != target
+                && b.active.as_deref().is_some_and(|active| {
+                    active != id
+                        && r.routes
+                            .get(active)
+                            .is_some_and(|route| route.dirty && !route.sudo.is_empty())
+                })
+            {
+                return Err(failure(
+                    "Save or close the elevated file editor in the target window first",
+                ));
             }
             if a.connecting > 0 || b.connecting > 0 {
-                return Err(failure("Complete the current connection before moving tabs"));
+                return Err(failure(
+                    "Complete the current connection before moving tabs",
+                ));
             }
             (a, b)
         };
@@ -877,11 +886,20 @@ impl NativeWorkspaces {
         self.retire_empty(app, source);
         Ok(())
     }
-    pub async fn close_owned(&self, app: &AppHandle, label: &str, id: &str, local: bool) -> Result<()> {
+    pub async fn close_owned(
+        &self,
+        app: &AppHandle,
+        label: &str,
+        id: &str,
+        local: bool,
+    ) -> Result<()> {
         let _gate = self.gate.lock().await;
         let owner = {
             let r = self.lock()?;
-            let route = r.routes.get(id).ok_or_else(|| failure("Session is no longer registered"))?;
+            let route = r
+                .routes
+                .get(id)
+                .ok_or_else(|| failure("Session is no longer registered"))?;
             if route.window != label || route.local != local {
                 return Err(failure("Session belongs to another window"));
             }
@@ -991,7 +1009,11 @@ pub async fn workspace_native_register(
     {
         let mut r = coordinator.lock()?;
         if let Some(old) = &replaces_session_id {
-            if !r.routes.get(old).is_some_and(|route| route.window == label && route.info.is_some()) {
+            if !r
+                .routes
+                .get(old)
+                .is_some_and(|route| route.window == label && route.info.is_some())
+            {
                 return Err(failure("Reconnect source belongs to a different window"));
             }
         }
@@ -1032,14 +1054,18 @@ pub async fn workspace_native_register(
     {
         let mut r = coordinator.lock()?;
         let active = r.groups.get(&label).and_then(|group| group.active.clone());
-        let protected = active.as_ref().and_then(|id| r.routes.get(id))
+        let protected = active
+            .as_ref()
+            .and_then(|id| r.routes.get(id))
             .is_some_and(|route| route.dirty && !route.sudo.is_empty());
         let group = r
             .groups
             .get_mut(&label)
             .ok_or_else(|| failure("Window closed during registration"))?;
         group.insert(id.clone(), replaces_session_id.as_deref())?;
-        let select = replaces_session_id.as_ref().map_or(true, |old| active.as_ref() == Some(old));
+        let select = replaces_session_id
+            .as_ref()
+            .map_or(true, |old| active.as_ref() == Some(old));
         if select && !protected {
             group.active = Some(id);
         }
@@ -1084,9 +1110,15 @@ pub async fn workspace_native_activate(
     {
         let mut r = coordinator.lock()?;
         let active = r.groups.get(label).and_then(|group| group.active.as_ref());
-        if active.is_some_and(|id| id != &session_id && r.routes.get(id)
-            .is_some_and(|route| route.dirty && !route.sudo.is_empty())) {
-            return Err(failure("Save or close the elevated file editor before switching tabs"));
+        if active.is_some_and(|id| {
+            id != &session_id
+                && r.routes
+                    .get(id)
+                    .is_some_and(|route| route.dirty && !route.sudo.is_empty())
+        }) {
+            return Err(failure(
+                "Save or close the elevated file editor before switching tabs",
+            ));
         }
         let group = r
             .groups
@@ -1198,10 +1230,20 @@ pub fn workspace_native_subscribe(
 }
 
 #[tauri::command]
-pub fn workspace_native_dirty(webview: Webview, state: State<'_, AppState>, dirty: bool) -> Result<()> {
-    let id = webview.label().strip_prefix(VIEW_PREFIX).ok_or_else(|| failure("Invalid renderer"))?;
+pub fn workspace_native_dirty(
+    webview: Webview,
+    state: State<'_, AppState>,
+    dirty: bool,
+) -> Result<()> {
+    let id = webview
+        .label()
+        .strip_prefix(VIEW_PREFIX)
+        .ok_or_else(|| failure("Invalid renderer"))?;
     let mut r = state.workbenches.lock()?;
-    r.routes.get_mut(id).ok_or_else(|| failure("Unknown terminal route"))?.dirty = dirty;
+    r.routes
+        .get_mut(id)
+        .ok_or_else(|| failure("Unknown terminal route"))?
+        .dirty = dirty;
     Ok(())
 }
 
@@ -1240,8 +1282,14 @@ mod tests {
         let state = NativeWorkspaces::default();
         let owner = SessionOwner::Local(std::sync::Weak::new());
         let make = |id: &str| SessionInfo {
-            id: id.into(), host_id: None, name: id.into(), local: true,
-            status: "connected".into(), error: None, terminal_failure: None, connected_at: 1,
+            id: id.into(),
+            host_id: None,
+            name: id.into(),
+            local: true,
+            status: "connected".into(),
+            error: None,
+            terminal_failure: None,
+            connected_at: 1,
         };
         {
             let mut registry = state.lock().unwrap();
@@ -1250,17 +1298,24 @@ mod tests {
                 route.info = Some(make(id));
                 route.bound = true;
                 registry.routes.insert(id.into(), route);
-                registry.groups.get_mut(MAIN).unwrap().insert(id.into(), None).unwrap();
+                registry
+                    .groups
+                    .get_mut(MAIN)
+                    .unwrap()
+                    .insert(id.into(), None)
+                    .unwrap();
             }
         }
-        let args = |id: &str, local: bool| InvokeBody::Json(serde_json::json!({"sessionId":id,"local":local}));
-        assert!(state.authorize("workspace-view-a","terminal_write",&args("a",true)));
-        assert!(!state.authorize("workspace-view-a","terminal_write",&args("b",true)));
-        assert!(!state.authorize("workspace-view-a","terminal_write",&args("a",false)));
-        assert!(!state.authorize("workspace-view-a","host_secret_status",&args("a",true)));
-        assert!(!state.authorize("main","terminal_ack",&args("a",true)));
-        assert!(state.authorize("main","session_close",&args("a",true)));
-        assert!(!state.authorize("unregistered-window","session_close",&args("a",true)));
+        let args = |id: &str, local: bool| {
+            InvokeBody::Json(serde_json::json!({"sessionId":id,"local":local}))
+        };
+        assert!(state.authorize("workspace-view-a", "terminal_write", &args("a", true)));
+        assert!(!state.authorize("workspace-view-a", "terminal_write", &args("b", true)));
+        assert!(!state.authorize("workspace-view-a", "terminal_write", &args("a", false)));
+        assert!(!state.authorize("workspace-view-a", "host_secret_status", &args("a", true)));
+        assert!(!state.authorize("main", "terminal_ack", &args("a", true)));
+        assert!(state.authorize("main", "session_close", &args("a", true)));
+        assert!(!state.authorize("unregistered-window", "session_close", &args("a", true)));
     }
 
     #[test]

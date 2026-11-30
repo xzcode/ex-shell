@@ -804,7 +804,10 @@ async fn session_close(
 ) -> Result<()> {
     #[cfg(feature = "native-workbench")]
     {
-        state.workbenches.close_owned(&_app, _webview.label(), &session_id, local).await
+        state
+            .workbenches
+            .close_owned(&_app, _webview.label(), &session_id, local)
+            .await
     }
     #[cfg(not(feature = "native-workbench"))]
     state.session_owner(local).close(session_id).await
@@ -1324,7 +1327,7 @@ pub fn run() {
         update_config,
     ];
     #[cfg(feature = "native-workbench")]
-    let workspace_handler = tauri::generate_handler![
+    let workspace_handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         workspace_windows::workspace_native_snapshot,
         workspace_windows::workspace_native_register,
         workspace_windows::workspace_native_layout,
