@@ -1,5 +1,7 @@
 # Shell EX
 
+<img src="assets/ex-brand/icon.png" width="80" height="80" alt="Shell EX logo" />
+
 **English** | [简体中文](README.zh-CN.md)
 
 A cross-platform SSH desktop workbench for managing servers, terminals, remote files, transfers and system monitoring in one window.
