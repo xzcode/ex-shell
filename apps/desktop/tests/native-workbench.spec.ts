@@ -1,0 +1,115 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ locale: "zh-CN" });
+
+test("native shell exposes full tab groups, split controls and explicit window targets", async ({ page }) => {
+  await page.addInitScript(() => {
+    const sessions = ["a", "b"].map(id => ({
+      id, hostId: null, name: "Fixture " + id, local: true, status: "connected", connectedAt: 1,
+    }));
+    let snapshot = {revision:1, sessions, activeId:"b", windows:[{id:"main",title:"Shell EX"},{id:"workbench-two",title:"Shell EX · 2"}], totalSessions:2, globalHostIds:[], split:"none"};
+    const requests: Array<{command:string;args:any}> = [];
+    let callbacks = 0;
+    Object.defineProperty(window, "isTauri", {value:true});
+    Object.defineProperty(window, "__TAURI_INTERNALS__", {value:{
+      metadata:{currentWindow:{label:"main"},currentWebview:{label:"main",windowLabel:"main"}},
+      transformCallback:()=>++callbacks, unregisterCallback:()=>{},
+      invoke:async (command:string,args:any={})=>{
+        requests.push({command,args});
+        if(command==="workspace_enabled") return true;
+        if(command==="workspace_native_snapshot") return snapshot;
+        if(command==="workspace_native_split"){
+          snapshot={...snapshot,revision:snapshot.revision+1,split:args.split};return snapshot;
+        }
+        if(command==="workspace_native_move"){
+          snapshot={...snapshot,revision:snapshot.revision+1,sessions:snapshot.sessions.filter(s=>s.id!==args.sessionId),activeId:"a",split:"none"};return null;
+        }
+        if(command==="hosts_list"||command==="host_groups_list") return [];
+        if(command==="workspace_get"||command==="settings_get") return {};
+        if(command==="plugin:event|listen") return ++callbacks;
+        return null;
+      }
+    }});
+    Object.defineProperty(window,"__nativeShellFixture",{value:{requests:()=>requests}});
+  });
+  await page.goto("/");
+  await expect(page.locator(".native-workbench-shell")).toBeVisible();
+  await expect(page.locator("[data-session-tab-id]")).toHaveCount(2);
+  await page.getByRole("button",{name:"左右分屏",exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeShellFixture.requests().some((r:any)=>r.command==="workspace_native_split"&&r.args.split==="horizontal"))).toBe(true);
+  await page.getByRole("button",{name:"连接管理",exact:true}).click();
+  await expect(page.getByRole("dialog",{name:"连接管理",exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeShellFixture.requests().filter((r:any)=>r.command==="workspace_native_layout").at(-1)?.args.layout.blocked)).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.locator('[data-session-tab-id="b"]').click({button:"right"});
+  await expect(page.locator(".session-tab-menu")).toBeVisible();
+  await page.locator('[data-window-target="workbench-two"]').click();
+  await expect(page.locator("[data-session-tab-id]")).toHaveCount(1);
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeShellFixture.requests().some((r:any)=>r.command==="workspace_native_move"&&r.args.sessionId==="b"&&r.args.target==="workbench-two"))).toBe(true);
+});
+
+test("native session renderer keeps ordinary file state and one terminal subscription across parent moves", async ({ page }) => {
+  await page.addInitScript(()=>{
+    const session={id:"fixture-remote",hostId:"host",name:"Remote fixture",local:false,status:"connected",connectedAt:1};
+    let context:any={session,active:true,visible:true,terminalOnly:false,split:"none",secondaryId:null,monitorDetached:false,windowId:"main",settings:{theme:"gray",monitorInterval:3,fontSize:13,fontFamily:"monospace",scrollback:10000},workspace:{}};
+    let callbacks=0,subscriptions=0,files=0;
+    const requests:Array<{command:string;args:any}>=[];
+    Object.defineProperty(window,"isTauri",{value:true});
+    Object.defineProperty(window,"__TAURI_INTERNALS__",{value:{
+      metadata:{currentWindow:{label:"main"},currentWebview:{label:"workspace-view-fixture-remote",windowLabel:"main"}},
+      transformCallback:()=>++callbacks,unregisterCallback:()=>{},
+      invoke:async(command:string,args:any={})=>{
+        requests.push({command,args});
+        switch(command){
+          case "workspace_native_context": return context;
+          case "workspace_native_subscribe": subscriptions++;return null;
+          case "sftp_realpath": files++;return args.path==="."?"/app":args.path;
+          case "sftp_list": {
+            files++;
+            const entry={name:"logs",path:"/app/logs",isDir:true,isSymlink:false,size:0,modified:100,permissions:493};
+            if(args.path==="/")return [{...entry,name:"app",path:"/app"}];
+            if(args.path==="/app")return [entry];
+            return [{...entry,name:"example.log",path:"/app/logs/example.log",isDir:false,size:100}];
+          }
+          case "monitor_snapshot": return {hostname:"Remote fixture",os:"Linux",kernel:"6.1",cpuCores:4,uptime:120,load:[0.1,0.2,0.3],cpuPercent:12,memoryTotal:8192,memoryUsed:2048,swapTotal:0,swapUsed:0,diskTotal:16384,diskUsed:8192,networkRx:100,networkTx:200,networkInterfaces:[],diskMounts:[],processes:[]};
+          case "plugin:event|listen":return ++callbacks;
+          case "transfers_list":case "snippets_list":case "tunnels_list":return [];
+          default:return null;
+        }
+      }
+    }});
+    Object.defineProperty(window,"__nativeViewFixture",{value:{change:(patch:any)=>{context={...context,...patch};},files:()=>files,subscriptions:()=>subscriptions,requests:()=>requests}});
+  });
+  await page.setViewportSize({width:1500,height:930});
+  await page.goto("/");
+  const root=page.locator(".native-session-view");
+  await expect(root).toHaveAttribute("data-window-id","main");
+  const path=page.getByRole("textbox",{name:"远程目录"});
+  await path.fill("/app/logs");await path.press("Enter");
+  await expect(page.locator(".file-list tbody")).toContainText("example.log");
+  await expect(page.locator(".folder-tree-loading")).toHaveCount(0);
+  await expect(page.locator(".monitor-panel")).toContainText("12.0%");
+  await page.locator(".monitor-panel").getByRole("button",{name:"暂停监控",exact:true}).click();
+  const curve=await page.locator('[data-chart="cpu"] polyline').getAttribute("points");
+  expect(curve).toBeTruthy();
+  await page.locator(".terminal-canvas").evaluate(el=>el.setAttribute("data-fixture-mounted","yes"));
+  const before=await page.evaluate(()=>(window as any).__nativeViewFixture.files());
+  await page.evaluate(()=>(window as any).__nativeViewFixture.change({windowId:"workbench-two"}));
+  await expect(root).toHaveAttribute("data-window-id","workbench-two");
+  await expect(path).toHaveValue("/app/logs");
+  await expect(page.locator(".terminal-canvas")).toHaveAttribute("data-fixture-mounted","yes");
+  await expect(page.locator('[data-chart="cpu"] polyline')).toHaveAttribute("points",curve!);
+  await page.evaluate(()=>(window as any).__nativeViewFixture.change({split:"horizontal",secondaryId:"other"}));
+  await expect(page.locator(".native-split-gap")).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeViewFixture.requests().some((r:any)=>r.command==="workspace_native_split_geometry"&&r.args.secondaryId==="other"&&r.args.area?.width>0))).toBe(true);
+  await page.evaluate(()=>(window as any).__nativeViewFixture.change({split:"none",secondaryId:null,active:false,terminalOnly:true}));
+  await expect(root).toHaveClass(/terminal-only/);
+  await expect(page.locator(".bottom-panel")).toBeHidden();
+  await expect(page.locator(".terminal-canvas")).toHaveAttribute("data-fixture-mounted","yes");
+  await page.evaluate(()=>(window as any).__nativeViewFixture.change({windowId:"main",active:true,terminalOnly:false}));
+  await expect(root).toHaveAttribute("data-window-id","main");
+  await expect(path).toHaveValue("/app/logs");
+  await expect(page.locator(".file-list tbody")).toContainText("example.log");
+  expect(await page.evaluate(()=>(window as any).__nativeViewFixture.subscriptions())).toBe(1);
+  expect(await page.evaluate(()=>(window as any).__nativeViewFixture.files())).toBe(before);
+});

@@ -125,6 +125,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   const [sessions, setSessions] = useState<Session[]>([]);
   const [nativeSnapshot, setNativeSnapshot] = useState<NativeWindowSnapshot>({revision:-1,sessions:[],activeId:null,windows:[],totalSessions:0});
   const nativeRevision = useRef(-1);
+  const lastWindowError = useRef<string | null>(null);
   const [tabOrder, setTabOrder] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [managerOpen, setManagerOpen] = useState(false);
@@ -219,7 +220,8 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     setSessions(next.sessions);
     setActiveId(next.activeId);
     setTabOrder(next.sessions.map(s => s.id));
-    if (next.windowError) notify(next.windowError,"error");
+    if (next.windowError && next.windowError !== lastWindowError.current) notify(next.windowError,"error");
+    lastWindowError.current = next.windowError ?? null;
   }, [notify]);
   useEffect(() => {
     if (!nativeWorkspaceMode) return;

@@ -74,3 +74,7 @@ The native workbench path now retains horizontal/vertical **terminal-only** spli
 ### Native product acceptance entry point
 
 The opt-in native-workbench-smoke build runs the actual desktop product with a separate identifier and a required existing empty temporary data directory. It uses actual local PTYs, the actual connection manager and tab menus, and checks output markers before/after native detach/dock, opens a third terminal in the secondary workbench, verifies one-owner registry state, closes the secondary native window and checks terminal split placement. It must preserve the same renderer boot marker and terminal delivery channel; no production data or remote credentials are used. This is separate from the standalone migration probe. Browser fixtures and this local-PTY lifecycle do not substitute for actual remote SSH/file/monitor drag-and-drop acceptance on each platform.
+
+### Browser coverage of the opt-in renderer path
+
+The native-shell and session-renderer browser fixtures use a mocked Tauri IPC bridge. They check shell window-target menu requests, geometry blocking under shell dialogs, split request wiring, and that changing a session's parent window ID keeps the actual mounted terminal DOM, ordinary file navigation and cached monitor data. The fixtures are not evidence of real OS reparent or IPC-channel behavior; those remain covered by the separate native workflows.

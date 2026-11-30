@@ -8,7 +8,9 @@ pub(crate) fn data_dir() -> Result<PathBuf> {
         .map(PathBuf::from)
         .ok_or_else(|| failure("SHELL_EX_NATIVE_SMOKE_DIR is required"))?;
     if !path.is_absolute() || !path.is_dir() || std::fs::read_dir(&path)?.next().is_some() {
-        return Err(failure("Smoke data directory must be an existing empty absolute path"));
+        return Err(failure(
+            "Smoke data directory must be an existing empty absolute path",
+        ));
     }
     Ok(path)
 }
@@ -55,12 +57,17 @@ async fn until<T>(
 async fn dom(view: &Webview, predicate: &str) -> std::result::Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(18);
     loop {
-        if evaluate(view, predicate).await? == true {
-            return Ok(());
-        }
+        let diagnostic = match evaluate(view, predicate).await {
+            Ok(value) if value == true => return Ok(()),
+            Ok(value) => value.to_string(),
+            Err(error) => error,
+        };
         if Instant::now() >= deadline {
-            let diagnostic = evaluate(view, "({url:location.href,title:document.title,body:document.body?.innerText?.slice(0,600)})").await?;
-            return Err(format!("DOM predicate failed in {}: {predicate}; {diagnostic}", view.label()));
+            let page = evaluate(view, "({url:location.href,title:document.title,body:document.body?.innerText?.slice(0,600)})").await;
+            return Err(format!(
+                "DOM predicate failed in {}: {predicate}; {diagnostic}; {page:?}",
+                view.label()
+            ));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -68,20 +75,50 @@ async fn dom(view: &Webview, predicate: &str) -> std::result::Result<(), String>
 
 async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<String, String> {
     let state = app.state::<AppState>();
-    let before = state.workbenches.snapshot(shell.label()).map_err(|e| e.to_string())?.sessions.len();
-    shell.eval("document.querySelector('.manage-hosts-button')?.click()").map_err(|e| e.to_string())?;
-    dom(shell, "!!document.querySelector('.host-manager-utilities button:not(:disabled)')").await?;
-    shell.eval("document.querySelector('.host-manager-utilities button')?.click()").map_err(|e| e.to_string())?;
+    let before = state
+        .workbenches
+        .snapshot(shell.label())
+        .map_err(|e| e.to_string())?
+        .sessions
+        .len();
+    shell
+        .eval("document.querySelector('.manage-hosts-button')?.click()")
+        .map_err(|e| e.to_string())?;
+    dom(
+        shell,
+        "!!document.querySelector('.host-manager-utilities button:not(:disabled)')",
+    )
+    .await?;
+    shell
+        .eval("document.querySelector('.host-manager-utilities button')?.click()")
+        .map_err(|e| e.to_string())?;
     let id = until("local PTY registration", || {
-        let snapshot = state.workbenches.snapshot(shell.label()).map_err(|e| e.to_string())?;
-        Ok((snapshot.sessions.len() == before + 1).then_some(snapshot.active_id).flatten())
-    }).await?;
-    let view = app.get_webview(&view_label(&id)).ok_or("Local workspace WebView missing")?;
-    dom(&view, "!!document.querySelector('.native-session-view[data-session-active=true] .xterm-rows')").await?;
+        let snapshot = state
+            .workbenches
+            .snapshot(shell.label())
+            .map_err(|e| e.to_string())?;
+        Ok((snapshot.sessions.len() == before + 1)
+            .then_some(snapshot.active_id)
+            .flatten())
+    })
+    .await?;
+    let view = app
+        .get_webview(&view_label(&id))
+        .ok_or("Local workspace WebView missing")?;
+    dom(
+        &view,
+        "!!document.querySelector('.native-session-view[data-session-active=true] .xterm-rows')",
+    )
+    .await?;
     until("local terminal channel", || {
         let registry = state.workbenches.lock().map_err(|e| e.to_string())?;
-        Ok(registry.routes.get(&id).filter(|route| route.channel.is_some() && !route.failed).map(|_| ()))
-    }).await?;
+        Ok(registry
+            .routes
+            .get(&id)
+            .filter(|route| route.channel.is_some() && !route.failed)
+            .map(|_| ()))
+    })
+    .await?;
     println!("Opened actual local PTY {id} in {}", shell.label());
     Ok(id)
 }
@@ -98,8 +135,13 @@ async fn echo_marker(view: &Webview, id: &str, suffix: &str) -> std::result::Res
         "window.__shellExSmokeWrite='pending'; window.__TAURI_INTERNALS__.invoke('terminal_write', {args}).then(()=>window.__shellExSmokeWrite='ok',e=>window.__shellExSmokeWrite=String(e?.message??e))"
     )).map_err(|e| e.to_string())?;
     dom(view, "window.__shellExSmokeWrite==='ok'").await?;
-    let marker = serde_json::to_string(&format!("SHELL_EX_NATIVE_{suffix}")).map_err(|e| e.to_string())?;
-    dom(view, &format!("document.querySelector('.xterm-rows')?.innerText.includes({marker})===true")).await
+    let marker =
+        serde_json::to_string(&format!("SHELL_EX_NATIVE_{suffix}")).map_err(|e| e.to_string())?;
+    dom(
+        view,
+        &format!("document.querySelector('.xterm-rows')?.innerText.includes({marker})===true"),
+    )
+    .await
 }
 
 async fn move_by_menu(
@@ -112,7 +154,11 @@ async fn move_by_menu(
     shell.eval(format!(
         "Array.from(document.querySelectorAll('[data-session-tab-id]')).find(el=>el.dataset.sessionTabId==={id})?.dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,clientX:150,clientY:60}}))"
     )).map_err(|e| e.to_string())?;
-    dom(shell, "!!document.querySelector('.session-tab-menu button')").await?;
+    dom(
+        shell,
+        "!!document.querySelector('.session-tab-menu button')",
+    )
+    .await?;
     shell.eval(format!(
         "Array.from(document.querySelectorAll('.session-tab-menu button')).find(el=>el.dataset.windowTarget==={destination})?.click()"
     )).map_err(|e| e.to_string())?;
@@ -126,18 +172,37 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
     let b = open_local(&main, app).await?;
     let state = app.state::<AppState>();
     let coordinator = &state.workbenches;
-    let view = app.get_webview(&view_label(&b)).ok_or("Second workspace missing")?;
+    let view = app
+        .get_webview(&view_label(&b))
+        .ok_or("Second workspace missing")?;
     echo_marker(&view, &b, "BEFORE_MOVE").await?;
-    let boot = evaluate(&view, "window.__shellExSmokeBoot=String(Math.random()); window.__shellExSmokeBoot").await?;
+    let boot = evaluate(
+        &view,
+        "window.__shellExSmokeBoot=String(Math.random()); window.__shellExSmokeBoot",
+    )
+    .await?;
     move_by_menu(&main, &b, "new").await?;
     let target = until("new window ownership", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
-        Ok(r.routes.get(&b).filter(|route| route.window != MAIN).map(|route| route.window.clone()))
-    }).await?;
+        Ok(r.routes
+            .get(&b)
+            .filter(|route| route.window != MAIN)
+            .map(|route| route.window.clone()))
+    })
+    .await?;
     let shell = until("secondary workbench shell", || Ok(app.get_webview(&target))).await?;
     dom(&shell, "!!document.querySelector('.native-workbench-shell .manage-hosts-button') || (!!document.querySelector('.native-workbench-shell') && !!document.querySelector('.manage-hosts-button'))").await?;
-    dom(&view, &format!("document.querySelector('.native-session-view')?.dataset.windowId==={}", serde_json::to_string(&target).unwrap())).await?;
-    if view.window().label() != target || evaluate(&view, "window.__shellExSmokeBoot").await? != boot {
+    dom(
+        &view,
+        &format!(
+            "document.querySelector('.native-session-view')?.dataset.windowId==={}",
+            serde_json::to_string(&target).unwrap()
+        ),
+    )
+    .await?;
+    if view.window().label() != target
+        || evaluate(&view, "window.__shellExSmokeBoot").await? != boot
+    {
         return Err("Reparent changed the actual terminal renderer".into());
     }
     echo_marker(&view, &b, "AFTER_DETACH").await?;
@@ -151,29 +216,52 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
     move_by_menu(&shell, &b, MAIN).await?;
     until("dock tab back into main", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
-        Ok(r.routes.get(&b).filter(|route| route.window == MAIN).map(|_| ()))
-    }).await?;
-    dom(&view, "document.querySelector('.native-session-view')?.dataset.windowId==='main'").await?;
+        Ok(r.routes
+            .get(&b)
+            .filter(|route| route.window == MAIN)
+            .map(|_| ()))
+    })
+    .await?;
+    dom(
+        &view,
+        "document.querySelector('.native-session-view')?.dataset.windowId==='main'",
+    )
+    .await?;
     if evaluate(&view, "window.__shellExSmokeBoot").await? != boot {
         return Err("Docking reloaded the terminal renderer".into());
     }
     echo_marker(&view, &b, "AFTER_DOCK").await?;
     // Closing a populated secondary workbench must dock its remaining session.
-    let native_window = app.get_window(&target).ok_or("Secondary native window missing")?;
+    let native_window = app
+        .get_window(&target)
+        .ok_or("Secondary native window missing")?;
     native_window.close().map_err(|e| e.to_string())?;
     until("secondary close docks remaining session", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
-        Ok((!r.groups.contains_key(&target) && r.groups[MAIN].tabs == [a.clone(), b.clone(), c.clone()]).then_some(()))
-    }).await?;
+        Ok((!r.groups.contains_key(&target)
+            && r.groups[MAIN].tabs == [a.clone(), b.clone(), c.clone()])
+        .then_some(()))
+    })
+    .await?;
     // A real split reserves a native sibling rectangle in the primary view.
     main.eval("Array.from(document.querySelectorAll('.session-bar button')).find(el=>/Split side by side|左右分屏/.test(el.title))?.click()").map_err(|e| e.to_string())?;
     until("terminal-only native split", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
         let group = &r.groups[MAIN];
-        Ok((group.split == SplitMode::Horizontal && group.secondary().and_then(|id| group.view_area(id)).is_some()).then_some(()))
-    }).await?;
+        Ok((group.split == SplitMode::Horizontal
+            && group
+                .secondary()
+                .and_then(|id| group.view_area(id))
+                .is_some())
+        .then_some(()))
+    })
+    .await?;
     let r = coordinator.lock().map_err(|e| e.to_string())?;
-    if r.routes.len() != 3 || r.routes.values().any(|route| route.failed || route.channel.is_none()) {
+    if r.routes.len() != 3
+        || r.routes
+            .values()
+            .any(|route| route.failed || route.channel.is_none())
+    {
         return Err("Unexpected reconnect, duplicate or failed terminal delivery".into());
     }
     println!("NATIVE_WORKBENCH_SMOKE_OK: actual local terminals, window ownership, dock, close and split");
