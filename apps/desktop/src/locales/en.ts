@@ -838,5 +838,6 @@ export const en: Readonly<Record<string, string>> = {
   "移回标签栏继续排序": "Move back to the tab strip to reorder",
   "松开以移动到独立窗口": "Release to move to a separate window",
   "分离到新窗口": "Detach to new window",
-  "移动到 {0}": "Move to {0}"
+  "移动到 {0}": "Move to {0}",
+  "跟随所属工作台当前 SSH 会话 · 独立监控窗口仅查看数据": "Follows the owning workbench's active SSH session · read-only monitoring"
 };

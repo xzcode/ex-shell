@@ -96,6 +96,15 @@ impl Layout {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SplitMode {
+    #[default]
+    None,
+    Horizontal,
+    Vertical,
+}
+
 #[derive(Clone)]
 struct Group {
     tabs: Vec<String>,
@@ -104,6 +113,8 @@ struct Group {
     title: String,
     connecting: usize,
     error: Option<String>,
+    split: SplitMode,
+    split_area: Option<(String, Area)>,
 }
 impl Group {
     fn new(title: String) -> Self {
@@ -114,10 +125,57 @@ impl Group {
             title,
             connecting: 0,
             error: None,
+            split: SplitMode::None,
+            split_area: None,
         }
+    }
+    fn secondary(&self) -> Option<&str> {
+        if self.split == SplitMode::None {
+            return None;
+        }
+        self.tabs
+            .iter()
+            .rev()
+            .find(|id| Some(id.as_str()) != self.active.as_deref())
+            .map(String::as_str)
+    }
+    fn set_active(&mut self, id: String) {
+        if self.active.as_ref() != Some(&id) {
+            self.split_area = None;
+        }
+        self.active = Some(id);
+    }
+    fn view_area(&self, id: &str) -> Option<Area> {
+        let layout = self.layout.as_ref()?;
+        if layout.blocked || layout.area.width <= 1.0 || layout.area.height <= 1.0 {
+            return None;
+        }
+        if self.active.as_deref() == Some(id) {
+            return Some(layout.area);
+        }
+        if self.secondary() != Some(id) {
+            return None;
+        }
+        let (secondary, area) = self.split_area.as_ref()?;
+        if secondary != id {
+            return None;
+        }
+        // The secondary terminal occupies a reserved rectangle inside the
+        // primary workspace. Clamp it to the primary viewport, not the shell.
+        let x = area.x.clamp(0.0, layout.area.width);
+        let y = area.y.clamp(0.0, layout.area.height);
+        let width = area.width.min(layout.area.width - x);
+        let height = area.height.min(layout.area.height - y);
+        (width > 1.0 && height > 1.0).then_some(Area {
+            x: layout.area.x + x,
+            y: layout.area.y + y,
+            width,
+            height,
+        })
     }
     fn remove(&mut self, id: &str) {
         let index = self.tabs.iter().position(|value| value == id);
+        self.split_area = None;
         self.tabs.retain(|value| value != id);
         if self.active.as_deref() == Some(id) {
             self.active = index
@@ -132,6 +190,7 @@ impl Group {
         if before.is_some_and(|anchor| !self.tabs.iter().any(|value| value == anchor)) {
             return Err(failure("Stale tab insertion target"));
         }
+        self.split_area = None;
         self.tabs.retain(|value| value != &id);
         let index = before
             .and_then(|anchor| self.tabs.iter().position(|value| value == anchor))
@@ -265,6 +324,7 @@ pub struct WindowSnapshot {
     total_sessions: usize,
     global_host_ids: Vec<String>,
     window_error: Option<String>,
+    split: SplitMode,
 }
 
 #[derive(Serialize)]
@@ -273,6 +333,10 @@ pub struct ViewContext {
     session: SessionInfo,
     active: bool,
     visible: bool,
+    terminal_only: bool,
+    split: SplitMode,
+    secondary_id: Option<String>,
+    monitor_detached: bool,
     window_id: String,
     settings: AppSettings,
     workspace: Workspace,
@@ -321,7 +385,36 @@ impl NativeWorkspaces {
                 .count(),
             global_host_ids: windows_in_restore_order(&r),
             window_error: group.error.clone(),
+            split: group.split,
         })
+    }
+    pub(crate) fn monitor_context(
+        &self,
+        label: &str,
+        settings: &AppSettings,
+        language: String,
+    ) -> Result<Option<super::monitor_window::MonitorContext>> {
+        let r = self.lock()?;
+        let Some(group) = r.groups.get(label) else {
+            return Ok(None);
+        };
+        let connected: Vec<_> = group
+            .tabs
+            .iter()
+            .filter_map(|id| r.routes.get(id)?.info.as_ref())
+            .filter(|info| !info.local && info.status == "connected")
+            .collect();
+        let session = connected
+            .iter()
+            .find(|info| group.active.as_ref() == Some(&info.id))
+            .map(|info| (info.id.clone(), info.name.clone()));
+        Ok(Some(super::monitor_window::MonitorContext::for_workbench(
+            label.to_owned(),
+            session,
+            connected.iter().map(|info| info.id.clone()).collect(),
+            settings,
+            language,
+        )))
     }
     fn session_for_view<'a>(r: &'a Registry, label: &str) -> Option<(&'a str, &'a Route)> {
         let id = label.strip_prefix(VIEW_PREFIX)?;
@@ -457,6 +550,7 @@ impl NativeWorkspaces {
                     | "workspace_native_layout"
                     | "workspace_native_activate"
                     | "workspace_native_move"
+                    | "workspace_native_split"
                     | "hosts_list"
                     | "host_groups_list"
                     | "host_group_change"
@@ -493,6 +587,9 @@ impl NativeWorkspaces {
             "workspace_native_context"
                 | "workspace_native_subscribe"
                 | "workspace_native_dirty"
+                | "workspace_native_split_geometry"
+                | "workspace_native_monitor_open"
+                | "workspace_native_monitor_dock"
                 | "workspace_native_failure"
                 | "transfers_list"
                 | "transfer_control"
@@ -610,19 +707,27 @@ impl NativeWorkspaces {
             .ok_or_else(|| failure("Native window is missing"))?;
         let scale = window.scale_factor().map_err(native_error)?;
         let size = window.inner_size().map_err(native_error)?;
-        for id in &group.tabs {
+        // Hide inactive children first, then show the primary and the
+        // secondary terminal in that order. The secondary is topmost only
+        // within the primary's reserved terminal rectangle.
+        let mut ordered = group.tabs.clone();
+        ordered.sort_by_key(|id| {
+            if group.active.as_ref() == Some(id) {
+                1
+            } else if group.secondary() == Some(id.as_str()) {
+                2
+            } else {
+                0
+            }
+        });
+        for id in &ordered {
             let Some(view) = app.get_webview(&view_label(id)) else {
                 continue;
             };
             if view.window().label() != label {
                 return Err(failure("Workspace native parent does not match ownership"));
             }
-            let visible = group.active.as_ref() == Some(id)
-                && group.layout.as_ref().is_some_and(|layout| {
-                    !layout.blocked && layout.area.width > 1.0 && layout.area.height > 1.0
-                });
-            if visible {
-                let area = group.layout.as_ref().unwrap().area;
+            if let Some(area) = group.view_area(id) {
                 let max_width = size.width as f64 / scale;
                 let max_height = size.height as f64 / scale;
                 let x = area.x.clamp(0.0, max_width);
@@ -835,7 +940,7 @@ impl NativeWorkspaces {
         let mut target_next = target_original.clone();
         source_next.remove(id);
         target_next.insert(id.into(), before)?;
-        target_next.active = Some(id.into());
+        target_next.set_active(id.into());
         let view = app
             .get_webview(&view_label(id))
             .ok_or_else(|| failure("Workspace view is missing"))?;
@@ -1067,7 +1172,7 @@ pub async fn workspace_native_register(
             .as_ref()
             .map_or(true, |old| active.as_ref() == Some(old));
         if select && !protected {
-            group.active = Some(id);
+            group.set_active(id);
         }
         r.revision = r.revision.wrapping_add(1);
     }
@@ -1127,7 +1232,7 @@ pub async fn workspace_native_activate(
         if !group.tabs.contains(&session_id) {
             return Err(failure("Session belongs to another window"));
         }
-        group.active = Some(session_id);
+        group.set_active(session_id);
         r.revision = r.revision.wrapping_add(1);
     }
     coordinator.apply(&app, label)?;
@@ -1172,6 +1277,107 @@ pub async fn workspace_native_move(
 }
 
 #[tauri::command]
+pub async fn workspace_native_split(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    split: SplitMode,
+) -> Result<WindowSnapshot> {
+    let coordinator = &state.workbenches;
+    let _gate = coordinator.gate.lock().await;
+    let label = webview.label();
+    {
+        let mut r = coordinator.lock()?;
+        let group = r
+            .groups
+            .get_mut(label)
+            .ok_or_else(|| failure("Window is not registered"))?;
+        group.split = if group.tabs.len() < 2 {
+            SplitMode::None
+        } else {
+            split
+        };
+        group.split_area = None;
+        r.revision = r.revision.wrapping_add(1);
+    }
+    coordinator.apply(&app, label)?;
+    coordinator.snapshot(label)
+}
+
+#[tauri::command]
+pub async fn workspace_native_split_geometry(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    secondary_id: Option<String>,
+    area: Option<Area>,
+) -> Result<()> {
+    if area.is_some_and(|rect| !rect.valid()) {
+        return Err(failure("Invalid split terminal geometry"));
+    }
+    let coordinator = &state.workbenches;
+    let _gate = coordinator.gate.lock().await;
+    let owner = {
+        let mut r = coordinator.lock()?;
+        let (id, route) = NativeWorkspaces::session_for_view(&r, webview.label())
+            .ok_or_else(|| failure("Workspace renderer is not registered"))?;
+        let id = id.to_owned();
+        let owner = route.window.clone();
+        let group = r
+            .groups
+            .get_mut(&owner)
+            .ok_or_else(|| failure("Workspace owner is missing"))?;
+        if group.active.as_deref() != Some(&id) || group.secondary() != secondary_id.as_deref() {
+            return Ok(()); // A delayed observer from an old primary view.
+        }
+        group.split_area = secondary_id.zip(area);
+        owner
+    };
+    coordinator.apply(&app, &owner)
+}
+
+#[tauri::command]
+pub async fn workspace_native_monitor_open(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    language: String,
+) -> Result<()> {
+    let owner = {
+        let r = state.workbenches.lock()?;
+        let (id, route) = NativeWorkspaces::session_for_view(&r, webview.label())
+            .ok_or_else(|| failure("Workspace renderer is not registered"))?;
+        if r.groups.get(&route.window).and_then(|g| g.active.as_deref()) != Some(id) {
+            return Err(failure("Only the active workspace can detach its monitor"));
+        }
+        route.window.clone()
+    };
+    let context = state
+        .workbenches
+        .monitor_context(&owner, &state.store.settings()?, language)?
+        .ok_or_else(|| failure("Workspace owner is missing"))?;
+    super::monitor_window::monitor_window_open(app, state, context).await
+}
+
+#[tauri::command]
+pub async fn workspace_native_monitor_dock(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    let owner = {
+        let r = state.workbenches.lock()?;
+        NativeWorkspaces::session_for_view(&r, webview.label())
+            .ok_or_else(|| failure("Workspace renderer is not registered"))?
+            .1.window.clone()
+    };
+    if !state.detached_monitor.belongs_to(&owner)? {
+        return Err(failure("Detached monitor belongs to another workspace"));
+    }
+    super::monitor_window::monitor_window_dock(app, state).await
+}
+
+#[tauri::command]
 pub fn workspace_native_context(
     webview: Webview,
     state: State<'_, AppState>,
@@ -1184,11 +1390,21 @@ pub fn workspace_native_context(
         .get(&route.window)
         .ok_or_else(|| failure("Workspace owner is missing"))?;
     let active = group.active.as_deref() == Some(id);
-    let visible = active && group.layout.as_ref().is_some_and(|layout| !layout.blocked);
+    let visible = group.view_area(id).is_some();
+    let terminal_only = group.secondary() == Some(id);
+    let secondary_id = if active {
+        group.secondary().map(str::to_owned)
+    } else {
+        None
+    };
     Ok(ViewContext {
         session: route.info.clone().unwrap(),
         active,
         visible,
+        terminal_only,
+        split: if secondary_id.is_some() { group.split } else { SplitMode::None },
+        secondary_id,
+        monitor_detached: state.detached_monitor.belongs_to(&route.window)?,
         window_id: route.window.clone(),
         settings: state.store.settings()?,
         workspace: state.store.preference("workspace")?,
@@ -1316,6 +1532,33 @@ mod tests {
         assert!(!state.authorize("main", "terminal_ack", &args("a", true)));
         assert!(state.authorize("main", "session_close", &args("a", true)));
         assert!(!state.authorize("unregistered-window", "session_close", &args("a", true)));
+    }
+
+    #[test]
+    fn split_geometry_is_scoped_and_clamped_to_primary_viewport() {
+        let mut group = Group::new("Fixture".into());
+        group.insert("a".into(), None).unwrap();
+        group.insert("b".into(), None).unwrap();
+        group.set_active("a".into());
+        group.split = SplitMode::Horizontal;
+        group.layout = Some(Layout {
+            area: Area { x: 10.0, y: 80.0, width: 900.0, height: 700.0 },
+            strip: Area { x: 0.0, y: 40.0, width: 900.0, height: 40.0 },
+            tabs: vec![],
+            blocked: false,
+        });
+        assert!(group.view_area("b").is_none());
+        group.split_area = Some(("b".into(), Area { x: 600.0, y: 0.0, width: 600.0, height: 400.0 }));
+        let area = group.view_area("b").unwrap();
+        assert_eq!((area.x, area.y, area.width, area.height), (610.0, 80.0, 300.0, 400.0));
+        group.layout.as_mut().unwrap().blocked = true;
+        assert!(group.view_area("a").is_none() && group.view_area("b").is_none());
+        group.layout.as_mut().unwrap().blocked = false;
+        group.set_active("b".into());
+        assert!(group.view_area("a").is_none());
+        assert!(group.view_area("b").is_some());
+        group.remove("a");
+        assert!(group.secondary().is_none());
     }
 
     #[test]

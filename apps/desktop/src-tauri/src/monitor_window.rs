@@ -24,9 +24,29 @@ pub struct MonitorContext {
     theme: String,
     monitor_interval: u32,
     language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner_window: Option<String>,
 }
 
 impl MonitorContext {
+    #[cfg(feature = "native-workbench")]
+    pub(crate) fn for_workbench(
+        owner_window: String,
+        session: Option<(String, String)>,
+        session_ids: Vec<String>,
+        settings: &shell_ex_core::models::AppSettings,
+        language: String,
+    ) -> Self {
+        Self {
+            session: session.map(|(id, name)| MonitorSession { id, name }),
+            session_ids,
+            theme: settings.theme.clone(),
+            monitor_interval: settings.monitor_interval,
+            language,
+            owner_window: Some(owner_window),
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         if !shell_ex_core::models::is_supported_theme(&self.theme)
             || !["zh-CN", "en"].contains(&self.language.as_str())
@@ -56,6 +76,11 @@ pub struct DetachedState {
 }
 
 impl DetachedState {
+    #[cfg(feature = "native-workbench")]
+    pub(crate) fn belongs_to(&self, owner: &str) -> Result<bool> {
+        Ok(self.context.lock().map_err(AppError::internal)?.as_ref()
+            .and_then(|context| context.owner_window.as_deref()) == Some(owner))
+    }
     fn update_active(&self, context: MonitorContext) -> Result<()> {
         context.validate()?;
         let mut current = self.context.lock().map_err(AppError::internal)?;
@@ -150,12 +175,25 @@ pub fn monitor_window_is_open(app: AppHandle, state: State<'_, AppState>) -> Res
 
 #[tauri::command]
 pub fn monitor_window_context(state: State<'_, AppState>) -> Result<Option<MonitorContext>> {
-    Ok(state
+    current_context(&state)
+}
+
+fn current_context(state: &AppState) -> Result<Option<MonitorContext>> {
+    let context = state
         .detached_monitor
         .context
         .lock()
         .map_err(AppError::internal)?
-        .clone())
+        .clone();
+    #[cfg(feature = "native-workbench")]
+    if let Some(current) = &context {
+        if let Some(owner) = &current.owner_window {
+            return state.workbenches.monitor_context(
+                owner, &state.store.settings()?, current.language.clone(),
+            );
+        }
+    }
+    Ok(context)
 }
 
 #[tauri::command]
@@ -163,12 +201,7 @@ pub async fn monitor_window_snapshot(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<MonitorSnapshot> {
-    let current = state
-        .detached_monitor
-        .context
-        .lock()
-        .map_err(AppError::internal)?
-        .clone();
+    let current = current_context(&state)?;
     if !current
         .and_then(|c| c.session)
         .is_some_and(|s| s.id == session_id)
@@ -193,8 +226,10 @@ pub fn hide_and_dock(app: &AppHandle, state: &DetachedState) -> Result<()> {
     if let Some(window) = app.get_webview_window(LABEL) {
         window.hide().map_err(AppError::internal)?;
     }
+    let owner = state.context.lock().map_err(AppError::internal)?
+        .as_ref().and_then(|context| context.owner_window.clone());
     state.clear();
-    if let Some(main) = app.get_webview_window("main") {
+    if let Some(main) = app.get_webview_window(owner.as_deref().unwrap_or("main")) {
         let _ = main.set_focus();
     }
     Ok(())
@@ -215,6 +250,7 @@ mod tests {
             theme: "black".into(),
             monitor_interval: 3,
             language: "en".into(),
+            owner_window: None,
         };
         *state.context.lock().unwrap() = Some(context.clone());
         state.update_active(context.clone()).unwrap();

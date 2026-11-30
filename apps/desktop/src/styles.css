@@ -3438,3 +3438,8 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .native-view-loading { height:100%; display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--bg); }
 .native-workspace-toast { position:fixed; z-index:150; bottom:34px; right:14px; max-width:360px; display:flex; align-items:center; padding:8px; background:var(--panel); border:1px solid var(--border); border-radius:4px; }
 .session-tab-menu { z-index:150; min-width:180px; max-height:calc(100vh - 20px); overflow:auto; }
+
+/* The primary's native child retains its full monitor and file layout. */
+.native-split-gap { background:var(--terminal); }
+.native-session-view.terminal-only .workspace-main { min-height:0; }
+.native-session-view.terminal-only .terminal-area { min-height:0; }

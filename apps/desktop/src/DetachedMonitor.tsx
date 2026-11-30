@@ -10,6 +10,7 @@ export type MonitorWindowContext = {
   theme: AppSettings["theme"];
   monitorInterval: number;
   language: Locale;
+  owner_window?: string;
 };
 
 /** Only monitor UI is mounted in the secondary native webview. */
@@ -94,6 +95,6 @@ export function DetachedMonitor() {
       onDock={() => void dock()}
       docking={docking}
     />)}
-    <div className="detached-monitor-note">{tr("跟随主窗口当前 SSH 会话 · 独立监控窗口仅查看数据")}</div>
+    <div className="detached-monitor-note">{tr(context?.owner_window?"跟随所属工作台当前 SSH 会话 · 独立监控窗口仅查看数据":"跟随主窗口当前 SSH 会话 · 独立监控窗口仅查看数据")}</div>
   </div>;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Channel } from "@tauri-apps/api/core";
-import { ArrowDownUp, Code2, Container, Folder, Network, PanelBottom, PanelLeft, Plus, X } from "lucide-react";
+import { ArrowDownUp, Code2, Columns2, Container, Folder, Maximize2, Network, PanelBottom, PanelLeft, Plus, Rows2, X } from "lucide-react";
 import { tr, useLocale } from "./i18n";
 import { api, errorText } from "./api";
 import { SessionTabStrip } from "./SessionTabStrip";
@@ -21,8 +21,11 @@ export type NativeWindowSnapshot = {
   totalSessions: number;
   globalHostIds?: string[];
   windowError?: string | null;
+  split?: Workspace["split"];
 };
-type Context = { session: Session; active: boolean; visible: boolean; windowId: string; settings: AppSettings; workspace: Workspace };
+type Context = { session: Session; active: boolean; visible: boolean; terminalOnly?: boolean;
+  split?: Workspace["split"]; secondaryId?: string | null; monitorDetached?: boolean;
+  windowId: string; settings: AppSettings; workspace: Workspace };
 const tools = [
   { id: "files", name: "文件", icon: Folder },
   { id: "transfers", name: "传输", icon: ArrowDownUp },
@@ -31,10 +34,11 @@ const tools = [
   { id: "docker", name: "Docker", icon: Container },
 ];
 
-export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onNew, onMove, notify, connecting }: {
+export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onNew, onMove, onSplit, notify, connecting }: {
   snapshot: NativeWindowSnapshot; windowId: string;
   onSelect: (id: string) => void; onClose: (session: Session) => void; onNew: () => void;
   onMove: (id: string, target: string | null, before: string | null) => void;
+  onSplit: (split: Workspace["split"]) => void;
   notify: Notify; connecting: number;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -103,6 +107,11 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
         onDetach={id => onMove(id, null, null)} onMove={(id,target) => onMove(id,target,null)}
         windows={snapshot.windows.filter(w => w.id !== windowId)}/>
       <IconButton title={tr("新建会话")} onClick={onNew}><Plus size={16}/></IconButton>
+      <span className="toolbar-separator"/>
+      <IconButton title={tr("左右分屏")} active={snapshot.split==="horizontal"} disabled={snapshot.sessions.length<2}
+        onClick={() => onSplit(snapshot.split==="horizontal"?"none":"horizontal")}><Columns2 size={15}/></IconButton>
+      <IconButton title={tr("上下分屏")} active={snapshot.split==="vertical"} disabled={snapshot.sessions.length<2}
+        onClick={() => onSplit(snapshot.split==="vertical"?"none":"vertical")}><Rows2 size={15}/></IconButton>
     </div>
     <div ref={content} className="native-workspace-viewport">
       {!snapshot.sessions.length && <div className="workspace-idle"><span>Shell EX</span></div>}
@@ -112,7 +121,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
 }
 
 export function NativeSessionWorkspace() {
-  useLocale();
+  const locale = useLocale();
   const [context, setContext] = useState<Context | null>(null);
   const [layout, setLayout] = useState<Workspace>(defaultWorkspace);
   const initialized = useRef(false);
@@ -126,6 +135,7 @@ export function NativeSessionWorkspace() {
     toastTimer.current = setTimeout(() => setToast(null), kind === "error" ? 10000 : 4000);
   }, []);
   const root = useRef<HTMLDivElement>(null);
+  const splitGap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1000);
   useEffect(() => {
     const node = root.current;
@@ -184,6 +194,53 @@ export function NativeSessionWorkspace() {
       disposed = true; clearTimeout(timer); clearTimeout(toastTimer.current); unsubscribe();
     };
   }, []);
+  // A child WebView is not part of its sibling's DOM. Report the reserved
+  // terminal rectangle to native code, hiding the sibling under any modal.
+  // Keep the existing TerminalView mounted even when this view is secondary.
+  useLayoutEffect(() => {
+    if (!context?.active || !context.secondaryId || !splitGap.current) return;
+    const secondaryId = context.secondaryId;
+    const gap = splitGap.current;
+    let disposed = false, frame = 0, busy = false, queued = false, last = "";
+    const publish = async () => {
+      frame = 0;
+      if (disposed) return;
+      if (busy) { queued = true; return; }
+      const bounds = gap.getBoundingClientRect();
+      const blocked = !!document.querySelector(".modal-scrim, .file-context-menu, .terminal-context-menu");
+      const area = blocked ? null : {x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height};
+      const signature = JSON.stringify(area);
+      if (signature === last) return;
+      busy = true;
+      try {
+        await api("workspace_native_split_geometry",{secondaryId,area});
+        last = signature;
+      } catch (e) { if (!disposed) notify(errorText(e),"error"); }
+      finally {
+        busy = false;
+        if (queued && !disposed) { queued = false; schedule(); }
+      }
+    };
+    function schedule() {
+      if (!disposed && !frame) frame = requestAnimationFrame(() => void publish());
+    }
+    const observer = new ResizeObserver(schedule);
+    observer.observe(gap);
+    const mutations = new MutationObserver(schedule);
+    mutations.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["class","style"]});
+    window.addEventListener("resize",schedule);
+    schedule();
+    return () => {
+      disposed = true; cancelAnimationFrame(frame); observer.disconnect(); mutations.disconnect();
+      window.removeEventListener("resize",schedule);
+    };
+  }, [context?.active,context?.secondaryId,context?.split,context?.windowId,notify]);
+  async function toggleMonitor() {
+    try {
+      if (context?.monitorDetached) await api("workspace_native_monitor_dock");
+      else await api("workspace_native_monitor_open",{language:locale});
+    } catch (e) { notify(errorText(e),"error"); }
+  }
   function resizeTools(e: ReactPointerEvent) {
     e.preventDefault();
     const start = e.clientY, initial = layout.filesHeight;
@@ -204,28 +261,30 @@ export function NativeSessionWorkspace() {
     window.addEventListener("blur", end);
   }
   if (!context) return <div className="native-view-loading">{error ? <ErrorBox message={error}/> : <Busy/>}</div>;
-  const {session, active, visible} = context;
+  const {session, active, visible, terminalOnly, monitorDetached} = context;
+  const showMonitor = layout.monitorVisible && !monitorDetached && !terminalOnly;
+  const showSplit = active && context.secondaryId && context.split !== "none";
   const settings = {...defaultSettings, ...context.settings};
   const monitorWidth = Math.min(layout.monitorWidth, Math.max(240, width - 240));
-  return <div className="native-session-view" data-session-id={session.id} data-window-id={context.windowId} data-session-active={active}>
+  return <div className={"native-session-view"+(terminalOnly?" terminal-only":"")} data-session-id={session.id} data-window-id={context.windowId} data-session-active={active}>
     <div ref={root} className="workspace-shell">
-      <MonitorPanel session={session} width={monitorWidth} settings={settings} visible={active && visible && layout.monitorVisible}
-        notify={notify} onClose={() => setLayout(w => ({...w, monitorVisible:false}))}/>
-      {layout.monitorVisible && <ResizeHandle label={tr("调整监控面板宽度")} value={monitorWidth} min={240}
+      <MonitorPanel session={session} width={monitorWidth} settings={settings} visible={active && visible && showMonitor}
+        notify={notify} onDetach={() => void toggleMonitor()} onClose={() => setLayout(w => ({...w, monitorVisible:false}))}/>
+      {showMonitor && <ResizeHandle label={tr("调整监控面板宽度")} value={monitorWidth} min={240}
         max={Math.max(240, Math.min(1000,width-240))}
         onChange={value => setLayout(w => ({...w, monitorWidth:value}))}
         onReset={() => setLayout(w => ({...w, monitorWidth:defaultWorkspace.monitorWidth}))}/>}
       <main className="workbench">
         <div className="workspace-main"><section className="terminal-column">
           {error && <ErrorBox message={error}/>}
-          <div className="terminal-area"><div className="terminal-slot primary">
-            <TerminalView session={session} settings={settings} visible={active && visible} notify={notify}
+          <div className={"terminal-area"+(showSplit?" split-"+context.split:"")}><div className="terminal-slot primary">
+            <TerminalView session={session} settings={settings} visible={visible && (active || !!terminalOnly)} notify={notify}
               onTransportFailure={(_id,message) => void api("workspace_native_failure",{message}).catch(e => notify(errorText(e),"error"))}/>
             {session.status !== "connected" && <div className="disconnected-banner">{session.error || tr("连接中断")}</div>}
-          </div></div>
+          </div>{showSplit && <div ref={splitGap} className="terminal-slot secondary native-split-gap" aria-hidden="true"/>}</div>
         </section></div>
-        {layout.filesVisible && <div className="resize-handle horizontal" role="separator" aria-label={tr("调整文件面板高度")} onPointerDown={resizeTools}/>}
-        <section className="bottom-panel" style={{height:layout.filesHeight, display:layout.filesVisible?"flex":"none"}}>
+        {layout.filesVisible && !terminalOnly && <div className="resize-handle horizontal" role="separator" aria-label={tr("调整文件面板高度")} onPointerDown={resizeTools}/>}
+        <section className="bottom-panel" style={{height:layout.filesHeight, display:layout.filesVisible&&!terminalOnly?"flex":"none"}}>
           <header className="panel-tabs">
             {tools.map(item => <button key={item.id} className={panel===item.id?"active":""} onClick={() => setPanel(item.id)}>
               <item.icon size={14}/>{tr(item.name)}</button>)}
@@ -250,11 +309,14 @@ export function NativeSessionWorkspace() {
         </section>
       </main>
     </div>
-    <footer className="statusbar"><div><span className={"status-dot "+session.status}/><span>{session.name}</span></div>
+    <footer className="statusbar" style={{display:terminalOnly?"none":undefined}}><div><span className={"status-dot "+session.status}/><span>{session.name}</span></div>
       <div><span>UTF-8</span><IconButton title={tr("显示工具面板")} active={layout.filesVisible}
         onClick={() => setLayout(w => ({...w,filesVisible:!w.filesVisible}))}><PanelBottom size={13}/></IconButton>
-        <IconButton title={tr("显示监控面板")} active={layout.monitorVisible}
-          onClick={() => setLayout(w => ({...w,monitorVisible:!w.monitorVisible}))}><PanelLeft size={13}/></IconButton></div>
+        <IconButton title={tr(monitorDetached?"停靠监控面板":"显示监控面板")} active={layout.monitorVisible||monitorDetached}
+          onClick={() => monitorDetached ? void toggleMonitor() : setLayout(w => ({...w,monitorVisible:!w.monitorVisible}))}><PanelLeft size={13}/></IconButton>
+        <IconButton title={tr("专注模式")} onClick={() => {
+          setLayout(w => ({...w,filesVisible:false,monitorVisible:false}));
+        }}><Maximize2 size={13}/></IconButton></div>
     </footer>
     {toast && <div className="native-workspace-toast" role="status"><ErrorBox message={toast.message}/><button onClick={() => setToast(null)}>{tr("关闭")}</button></div>}
   </div>;

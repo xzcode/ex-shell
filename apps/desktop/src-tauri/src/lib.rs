@@ -1337,6 +1337,10 @@ pub fn run() {
         workspace_windows::workspace_native_subscribe,
         workspace_windows::workspace_native_failure,
         workspace_windows::workspace_native_dirty,
+        workspace_windows::workspace_native_split,
+        workspace_windows::workspace_native_split_geometry,
+        workspace_windows::workspace_native_monitor_open,
+        workspace_windows::workspace_native_monitor_dock,
     ];
     let app = builder
         .setup(|app| {

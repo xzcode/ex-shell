@@ -1034,6 +1034,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       {nativeWorkspaceMode ? <NativeShellViewport snapshot={nativeSnapshot} windowId={windowId}
         onSelect={id => void selectSession(id)} onClose={session => void closeSession(session)}
         onNew={() => setManagerOpen(true)} onMove={(id,target,before) => void moveNativeSession(id,target,before)}
+        onSplit={split => void api<NativeWindowSnapshot>("workspace_native_split",{split}).then(applyNativeSnapshot).catch(e => notify(errorText(e),"error"))}
         notify={notify} connecting={connecting.size}/> : <div className="workspace-shell" ref={mainArea}>
         {panelSessions.map(s => (
           <MonitorPanel key={s?.id ?? "__empty"}
