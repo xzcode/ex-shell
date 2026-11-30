@@ -16,7 +16,7 @@ Install the [latest stable release](https://github.com/xzcode/shell-ex/releases/
 | Windows (x64) | `.exe` (NSIS) |
 | Linux (x64) | `.deb` |
 
-The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.18 release notes](docs/releases/v0.4.18.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
+The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.19 release notes](docs/releases/v0.4.19.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
 
 ## Preview
 
@@ -28,7 +28,7 @@ Historical v0.2.0 browser preview (disconnected, using TEST-NET example hosts). 
 
 | Area | Capabilities |
 | --- | --- |
-| Host management | Table-based connection manager overlay, sorting, adjustable columns, multiple independent sessions per connection, custom groups (including empty groups), favorites, search, duplicate/edit connections, SSH config import preview and encrypted migration |
+| Host management | Table-based connection manager overlay, sorting, adjustable columns, multiple independent sessions per connection with retained file, monitor and Docker views, custom groups (including empty groups), favorites, search, duplicate/edit connections, SSH config import preview and encrypted migration |
 | Terminal | SSH password, private key, SSH agent and interactive authentication; local PTY; multiple tabs, horizontal/vertical splits, search, reconnect, fonts, themes and background image; terminal context menu |
 | Remote files | Bottom docked dual-pane SFTP browser, lazy directory tree, sortable/resizable columns, file metadata, multi-selection, creation, rename, permissions and drag-and-drop upload, explicit sudo file mode (passwordless or password-authorized), elevated archive downloads |
 | Transfers | Upload/download, directory planning, overwrite policies, bounded concurrency, progress, pause/resume/cancel and SHA-256 verification |
