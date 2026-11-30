@@ -3348,3 +3348,6 @@ thead { background: var(--surface-table-head); }
 .sudo-mode-note { padding: 4px 9px; font-size: 10px; color: var(--amber); background: var(--surface-tools); border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .sudo-error-row { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
 .sudo-error-row .error-box { flex: 1; min-width: 0; }
+
+/* Session-scoped Docker views share the same bottom-panel geometry. */
+.persistent-docker-panel { flex: 1; min-height: 0; height: 100%; flex-direction: column; }

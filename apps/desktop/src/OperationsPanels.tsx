@@ -756,9 +756,11 @@ export function TunnelPanel({
 export function DockerPanel({
   session,
   notify,
+  visible = true,
 }: {
   session: Session | null;
   notify: Notify;
+  visible?: boolean;
 }) {
   const [items, setItems] = useState<DockerContainer[]>([]);
   const [images, setImages] = useState<
@@ -774,6 +776,7 @@ export function DockerPanel({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<{ name: string; text: string } | null>(null);
+  const requested = useRef(new Set<string>());
   const remote =
     session && !session.local && session.status === "connected"
       ? session
@@ -795,11 +798,12 @@ export function DockerPanel({
     }
   }, [remote?.id, view]);
   useEffect(() => {
-    setItems([]);
-    setImages([]);
-    setError("");
+    if (!visible || !remote) return;
+    const key = remote.id + ":" + view;
+    if (requested.current.has(key)) return;
+    requested.current.add(key);
     void load();
-  }, [load]);
+  }, [load, visible, remote?.id, view]);
   async function action(
     c: DockerContainer,
     action: "start" | "stop" | "restart",
@@ -987,7 +991,7 @@ export function DockerPanel({
           )
         )}
       </div>
-      {logs && (
+      {visible && logs && (
         <Modal
           title={tr("容器日志 · {0}", logs.name)}
           onClose={() => setLogs(null)}

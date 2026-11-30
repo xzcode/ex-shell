@@ -168,6 +168,11 @@ export default function App() {
   const reconnectControllers = useRef(new Map<string, AbortController>());
   const sessionSequence = useRef(new Map<string, number>());
   const active = sessions.find((s) => s.id === activeId) || null;
+  // Keep exactly one mounted workspace per live session, like TerminalView.
+  // The placeholder has a separate key and never owns remote state.
+  const panelSessions: (Session | null)[] = active ? sessions : [...sessions, null];
+  const monitorSessionIds = sessions.filter(s => !s.local && s.status === "connected").map(s => s.id);
+  const monitorSessionKey = monitorSessionIds.join(",");
   const notify: Notify = useCallback((message, kind = "info") => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-3), { id, message, kind }]);
@@ -180,6 +185,7 @@ export default function App() {
     return {
       session: active && !active.local && active.status === "connected"
         ? { id: active.id, name: active.name } : null,
+      sessionIds: monitorSessionIds,
       theme: settings.theme,
       monitorInterval: settings.monitorInterval,
       language: locale,
@@ -222,7 +228,7 @@ export default function App() {
     // Follow the active SSH tab and saved visual preferences without any
     // additional server login or terminal connection.
     void api("monitor_window_update", { context: monitorContext() }).catch((e) => notify(errorText(e), "error"));
-  }, [monitorMode, ready, active?.id, active?.name, active?.status, active?.local, settings.theme, settings.monitorInterval, locale, notify]);
+  }, [monitorMode, ready, active?.id, active?.name, active?.status, active?.local, monitorSessionKey, settings.theme, settings.monitorInterval, locale, notify]);
   useEffect(() => {
     if (monitorMode !== "detached") return;
     let disposed = false;
@@ -931,21 +937,22 @@ export default function App() {
         </div>
       </header>
       <div className="workspace-shell" ref={mainArea}>
+        {panelSessions.map(s => (
+          <MonitorPanel key={s?.id ?? "__empty"}
+            visible={workspace.monitorVisible && monitorMode === "docked" && (s?.id ?? null) === (active?.id ?? null)}
+            width={actualMonitorWidth}
+            onDetach={native ? () => void detachMonitor() : undefined}
+            session={s}
+            settings={settings}
+            notify={notify}
+            onClose={() => setWorkspace(w => ({ ...w, monitorVisible: false }))}
+          />
+        ))}
         {workspace.monitorVisible && monitorMode === "docked" && (
-          <>
-            <MonitorPanel
-              width={actualMonitorWidth}
-              onDetach={native ? () => void detachMonitor() : undefined}
-              session={active}
-              settings={settings}
-              notify={notify}
-              onClose={() => setWorkspace(w => ({ ...w, monitorVisible: false }))}
-            />
-            <ResizeHandle label={tr("调整监控面板宽度")} value={actualMonitorWidth}
-              min={240} max={maxMonitorWidth}
-              onChange={width => setWorkspace(w => ({ ...w, monitorWidth: width }))}
-              onReset={() => setWorkspace(w => ({ ...w, monitorWidth: defaultWorkspace.monitorWidth }))} />
-          </>
+          <ResizeHandle label={tr("调整监控面板宽度")} value={actualMonitorWidth}
+            min={240} max={maxMonitorWidth}
+            onChange={width => setWorkspace(w => ({ ...w, monitorWidth: width }))}
+            onReset={() => setWorkspace(w => ({ ...w, monitorWidth: defaultWorkspace.monitorWidth }))} />
         )}
         <main className="workbench">
           <div className="session-bar">
@@ -1141,23 +1148,30 @@ export default function App() {
                       </IconButton>
                     </header>
                     <div className="bottom-panel-content">
-                      <div
-                        className="persistent-file-panel"
-                        style={{ display: panel === "files" ? "flex" : "none" }}
-                      >
-                        <FilePanel
-                          session={active}
-                          notify={notify}
-                          onTransfer={() => setPanel("transfers")}
-                          treeWidth={workspace.fileTreeWidth}
-                          columnWidths={workspace.fileColumnWidths}
-                          onTreeWidth={(width) => setWorkspace((w) => ({ ...w, fileTreeWidth: width }))}
-                          onColumnWidths={(widths) => setWorkspace((w) => ({
-                            ...w, fileColumnWidths: widths.map((width, i) =>
-                              clampWidth(width, defaultWorkspace.fileColumnWidths[i], [120, 64, 64, 112, 90, 78][i], 1400)),
-                          }))}
-                        />
-                      </div>
+                      {panelSessions.map(s => {
+                        const selected = (s?.id ?? null) === (active?.id ?? null);
+                        const visible = selected && panel === "files";
+                        return <div key={s?.id ?? "__empty"} data-session-id={s?.id}
+                          className="persistent-file-panel"
+                          style={{ display: visible ? "flex" : "none" }}>
+                          <FilePanel
+                            session={s}
+                            active={selected}
+                            visible={visible}
+                            notify={notify}
+                            onTransfer={() => {
+                              if ((s?.id ?? null) === activeRef.current) setPanel("transfers");
+                            }}
+                            treeWidth={workspace.fileTreeWidth}
+                            columnWidths={workspace.fileColumnWidths}
+                            onTreeWidth={(width) => setWorkspace((w) => ({ ...w, fileTreeWidth: width }))}
+                            onColumnWidths={(widths) => setWorkspace((w) => ({
+                              ...w, fileColumnWidths: widths.map((width, i) =>
+                                clampWidth(width, defaultWorkspace.fileColumnWidths[i], [120, 64, 64, 112, 90, 78][i], 1400)),
+                            }))}
+                          />
+                        </div>;
+                      })}
                       {panel === "transfers" && (
                         <TransferPanel notify={notify}
                           columnWidths={workspace.transferColumnWidths}
@@ -1171,9 +1185,13 @@ export default function App() {
                       {panel === "tunnels" && (
                         <TunnelPanel session={active} notify={notify} />
                       )}
-                      {panel === "docker" && (
-                        <DockerPanel session={active} notify={notify} />
-                      )}
+                      {panelSessions.map(s => {
+                        const visible = panel === "docker" && (s?.id ?? null) === (active?.id ?? null);
+                        return <div key={s?.id ?? "__empty"} className="persistent-docker-panel"
+                          data-session-id={s?.id} style={{ display: visible ? "flex" : "none" }}>
+                          <DockerPanel session={s} notify={notify} visible={visible} />
+                        </div>;
+                      })}
                     </div>
                   </section>
                 </>

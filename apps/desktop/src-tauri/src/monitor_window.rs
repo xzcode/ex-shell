@@ -19,6 +19,8 @@ pub struct MonitorSession {
 #[serde(rename_all = "camelCase")]
 pub struct MonitorContext {
     session: Option<MonitorSession>,
+    #[serde(default)]
+    session_ids: Vec<String>,
     theme: String,
     monitor_interval: u32,
     language: String,
@@ -29,6 +31,7 @@ impl MonitorContext {
         if !shell_ex_core::models::is_supported_theme(&self.theme)
             || !["zh-CN", "en"].contains(&self.language.as_str())
             || !(2..=60).contains(&self.monitor_interval)
+            || self.session_ids.iter().any(|id| id.is_empty() || id.len() > 128)
             || self
                 .session
                 .as_ref()
@@ -205,6 +208,7 @@ mod tests {
                 id: "fixture".into(),
                 name: "Host".into(),
             }),
+            session_ids: vec!["fixture".into()],
             theme: "black".into(),
             monitor_interval: 3,
             language: "en".into(),

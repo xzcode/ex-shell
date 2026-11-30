@@ -51,13 +51,14 @@ function MetricCard({ icon, label, percent, detail, status = "normal" }: {
     </div>
   );
 }
-export function MonitorPanel({ session, settings, notify, onClose, width, onDetach, onDock, docking = false }: {
+export function MonitorPanel({ session, settings, notify, onClose, width, onDetach, onDock, docking = false, visible = true }: {
   session: Pick<Session, "id" | "name" | "local" | "status"> | null;
   settings: Pick<AppSettings, "monitorInterval">;
   width?: number;
   onDetach?: () => void;
   onDock?: () => void;
   docking?: boolean;
+  visible?: boolean;
   notify: Notify;
   onClose: () => void;
 }) {
@@ -78,6 +79,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
   const [diskHistory, setDiskHistory] = useState<DiskHistory>({});
   const previous = useRef<{ rx: number; tx: number; at: number } | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const inFlight = useRef<{ id: string; detached: boolean; started: number; promise: Promise<MonitorSnapshot> } | null>(null);
   const remote = session && !session.local && session.status === "connected" ? session : null;
   const detached = !!onDock;
 
@@ -102,7 +104,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
     setNetworkHistory([]);
   }, [selectedInterface]);
   useEffect(() => {
-    if (!remote || paused || docking) return;
+    if (!remote || paused || docking || !visible) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
@@ -111,8 +113,20 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
         return;
       }
       try {
-        const started = performance.now();
-        const data = await api<MonitorSnapshot>(detached ? "monitor_window_snapshot" : "monitor_snapshot", { sessionId: remote.id });
+        // A rapid switch back to this tab shares its outstanding request.
+        // Never run overlapping telemetry collectors for the same panel.
+        let pending = inFlight.current;
+        if (!pending || pending.id !== remote.id || pending.detached !== detached) {
+          const promise = api<MonitorSnapshot>(detached ? "monitor_window_snapshot" : "monitor_snapshot", { sessionId: remote.id });
+          pending = { id: remote.id, detached, started: performance.now(), promise };
+          inFlight.current = pending;
+          const release = () => {
+            if (inFlight.current?.promise === promise) inFlight.current = null;
+          };
+          void promise.then(release, release);
+        }
+        const started = pending.started;
+        const data = await pending.promise;
         if (disposed) return;
         const now = Date.now();
         setSnapshot(data);
@@ -149,7 +163,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
     };
     void tick();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [remote?.id, paused, settings.monitorInterval, selectedInterface, refresh, detached, docking]);
+  }, [remote?.id, paused, settings.monitorInterval, selectedInterface, refresh, detached, docking, visible]);
 
   const mem = snapshot ? percentage(snapshot.memoryUsed, snapshot.memoryTotal) : null;
   const cpu = snapshot?.cpuPercent ?? null;
@@ -176,7 +190,8 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
   }
 
   return (
-    <aside className="monitor-panel" style={width === undefined ? undefined : { width }} aria-label={tr("服务器监控")}>
+    <aside className="monitor-panel" data-session-id={session?.id}
+      style={{ width, display: visible ? undefined : "none" }} aria-label={tr("服务器监控")}>
       <header className="section-heading">
         <span><Activity size={14} />{" "}{tr("实时监控")}</span>
         <div>
@@ -290,7 +305,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
           </footer>
         </div>
       )}
-      {showProcesses && snapshot && remote && (
+      {visible && showProcesses && snapshot && remote && (
         <Modal title={tr("进程 · ") + snapshot.hostname} onClose={() => setShowProcesses(false)} wide>
           <div className="monitor-process-toolbar">
             <input aria-label={tr("搜索进程")} placeholder={tr("搜索 PID、用户或命令…")} value={processQuery}

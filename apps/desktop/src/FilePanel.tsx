@@ -61,6 +61,8 @@ function permissionText(entry: FileEntry): string {
 }
 export function FilePanel({
   session,
+  active = true,
+  visible = true,
   notify,
   onTransfer,
   treeWidth,
@@ -69,6 +71,8 @@ export function FilePanel({
   onColumnWidths,
 }: {
   session: Session | null;
+  active?: boolean;
+  visible?: boolean;
   notify: Notify;
   onTransfer: () => void;
   treeWidth: number;
@@ -76,6 +80,14 @@ export function FilePanel({
   onTreeWidth: (width: number) => void;
   onColumnWidths: (widths: number[]) => void;
 }) {
+  const [activated, setActivated] = useState(active);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  useEffect(() => {
+    if (active) setActivated(true);
+  }, [active]);
   const [path, setPath] = useState(".");
   const [inputPath, setInputPath] = useState(".");
   const [entries, setEntries] = useState<FileEntry[]>([]);
@@ -167,23 +179,48 @@ export function FilePanel({
   const sudoLock = useRef(false);
   const mounted = useRef(false);
   const owner = useRef(normalRemote?.id);
-  owner.current = normalRemote?.id;
+  owner.current = active ? normalRemote?.id : undefined;
   const elevated = sudoContext?.ownerId === normalRemote?.id ? sudoContext : null;
   const remote = normalRemote && elevated ? { ...normalRemote, id: elevated.id } : normalRemote;
   const sessionIdentity = useRef(remote?.id);
-  sessionIdentity.current = remote?.id;
+  sessionIdentity.current = active ? remote?.id : undefined;
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
-    if (sudoContext && sudoContext.ownerId !== normalRemote?.id) setSudoContext(null);
-    if (sudoDialog && sudoDialog.ownerId !== normalRemote?.id) {
+    if (active) return;
+    // Cached ordinary navigation state stays mounted. Interactive dialogs
+    // belong to the foreground tab; the existing dirty-editor confirmation
+    // still governs discarding drafts.
+    sudoAttempt.current++;
+    setSudoDialog(null);
+    setSudoPassword("");
+    setMenu(null);
+    setEditing(null);
+    setOperation(null);
+    setDirectoryPlan(null);
+  }, [active]);
+  useEffect(() => {
+    if (!visible) setMenu(null);
+  }, [visible]);
+  useEffect(() => {
+    if (sudoContext && (!active || sudoContext.ownerId !== normalRemote?.id)) {
+      // Never cache or expose a revoked root directory as ordinary data.
+      request.current++;
+      setEntries([]);
+      setSelected(new Set());
+      setError("");
+      setPath(".");
+      setInputPath(".");
+      setSudoContext(null);
+    }
+    if (sudoDialog && (!active || sudoDialog.ownerId !== normalRemote?.id)) {
       sudoAttempt.current++;
       setSudoDialog(null);
       setSudoPassword("");
     }
-  }, [normalRemote?.id, sudoContext, sudoDialog]);
+  }, [active, normalRemote?.id, sudoContext, sudoDialog]);
   useEffect(() => {
     if (!sudoContext) return;
     // A capability never survives the owning file panel or a tab switch.
@@ -268,7 +305,7 @@ export function FilePanel({
     }
   }
   const load = useCallback(async () => {
-    if (!remote) return;
+    if (!remote || !mounted.current) return;
     const serial = ++request.current;
     setLoading(true);
     setError("");
@@ -305,11 +342,14 @@ export function FilePanel({
     request.current++;
   }, [session?.id]);
   useEffect(() => {
+    // Once visited, a session keeps its path, list, tree and scroll state.
+    // A plain tab switch does not change load or issue any SFTP requests.
+    if (!activated) return;
     void load();
     return () => {
       request.current++;
     };
-  }, [load]);
+  }, [activated, load]);
   function navigate(next: string) {
     setMenu(null);
     setPath(next || ".");
@@ -397,13 +437,13 @@ export function FilePanel({
     }
   }
   useEffect(() => {
-    if (!native || !remote) return;
+    if (!native || !remote || !visible) return;
     let stop: (() => void) | undefined;
     let disposed = false;
     void import("@tauri-apps/api/webview")
       .then(({ getCurrentWebview }) =>
         getCurrentWebview().onDragDropEvent((event) => {
-          if (event.payload.type === "drop") {
+          if (!disposed && visibleRef.current && activeRef.current && event.payload.type === "drop") {
             const rect = panel.current?.getBoundingClientRect();
             const p = event.payload.position;
             const scale = window.devicePixelRatio;
@@ -427,7 +467,7 @@ export function FilePanel({
       disposed = true;
       stop?.();
     };
-  }, [remote?.id, path, entries]);
+  }, [remote?.id, path, entries, visible]);
   async function planDirectory(
     direction: "upload" | "download",
     entry?: FileEntry,
@@ -908,7 +948,7 @@ export function FilePanel({
             onChange={(e) => setShowHidden(e.target.checked)}
           />{tr("显示隐藏文件")}</label>
       </div>
-      {menu && createPortal(
+      {visible && menu && createPortal(
         <div
           ref={menuRef}
           className="file-context-menu"
@@ -964,7 +1004,7 @@ export function FilePanel({
           <div className="menu-divider" role="separator" />
           <button role="menuitem" disabled={!single || single.isSymlink} onClick={() => runMenu(() => showOperation("chmod", single))}>{tr("文件权限…")}</button>
         </div>, document.body)}
-      {sudoDialog && sudoDialog.ownerId === normalRemote?.id && (
+      {active && sudoDialog && sudoDialog.ownerId === normalRemote?.id && (
         <Modal title={tr("sudo 密码授权")}
           subtitle={tr("免密 sudo 未获授权。如服务器允许密码授权，请输入当前 sudo 用户所需的密码。")}
           onClose={closeSudoDialog}
@@ -982,7 +1022,7 @@ export function FilePanel({
           </Field>
         </Modal>
       )}
-      {directoryPlan && (
+      {active && directoryPlan && (
         <Modal
           title={tr("目录传输预览")}
           subtitle={tr("按计划逐个传输文件，符号链接不会跟随。")}
@@ -1042,7 +1082,7 @@ export function FilePanel({
           </Field>
         </Modal>
       )}
-      {operation && (
+      {active && operation && (
         <Modal
           title={
             { mkdir: tr("新建目录"), touch: tr("新建文件"), rename: tr("重命名"), chmod: tr("修改权限") }[
@@ -1085,7 +1125,7 @@ export function FilePanel({
           </Field>
         </Modal>
       )}
-      {editing && (
+      {active && editing && (
         <Suspense
           fallback={
             <div className="editor-loading">
