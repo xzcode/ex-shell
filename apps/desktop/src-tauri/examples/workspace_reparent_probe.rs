@@ -107,28 +107,44 @@ async fn exercise(app: &AppHandle, view: &Webview) -> Result<(), String> {
     let ready = wait_for(view, |v| v["ready"] == true).await?;
     println!("Initial document: {ready}");
     let initial = wait_for(view, |v| v["subscribed"] == true && v["lastChannel"] == 0).await?;
-    let boot = initial["boot"].as_str().ok_or("Missing boot identity")?.to_owned();
+    let boot = initial["boot"]
+        .as_str()
+        .ok_or("Missing boot identity")?
+        .to_owned();
     let draft = format!("fixture-draft:{boot}");
     for sequence in 1..=MOVES {
         let destination = if sequence % 2 == 0 { SOURCE } else { TARGET };
-        let window = app.get_window(destination).ok_or("Missing destination window")?;
+        let window = app
+            .get_window(destination)
+            .ok_or("Missing destination window")?;
         view.reparent(&window).map_err(|e| e.to_string())?;
         if view.window().label() != destination {
             return Err(format!("Unexpected native parent after move {sequence}"));
         }
-        view.set_position(PhysicalPosition::new(0, 0)).map_err(|e| e.to_string())?;
+        view.set_position(PhysicalPosition::new(0, 0))
+            .map_err(|e| e.to_string())?;
         view.set_size(window.inner_size().map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
         view.show().map_err(|e| e.to_string())?;
         window.set_focus().map_err(|e| e.to_string())?;
         app.state::<ProbeState>()
-            .channel.lock().map_err(|e| e.to_string())?
-            .as_ref().ok_or("Missing persistent channel")?
-            .send(sequence).map_err(|e| e.to_string())?;
-        view.eval(format!("window.__shellExProbePing?.({sequence})")).map_err(|e| e.to_string())?;
-        let report = wait_for(view, |v| v["lastPing"] == sequence && v["lastChannel"] == sequence).await?;
+            .channel
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("Missing persistent channel")?
+            .send(sequence)
+            .map_err(|e| e.to_string())?;
+        view.eval(format!("window.__shellExProbePing?.({sequence})"))
+            .map_err(|e| e.to_string())?;
+        let report = wait_for(view, |v| {
+            v["lastPing"] == sequence && v["lastChannel"] == sequence
+        })
+        .await?;
         if report["boot"] != boot || report["draft"] != draft || report["moves"] != sequence {
-            return Err(format!("Renderer state was lost or duplicated after move {sequence}: {report}"));
+            return Err(format!(
+                "Renderer state was lost or duplicated after move {sequence}: {report}"
+            ));
         }
         println!("move {sequence}: {destination} — DOM, IPC and persistent channel retained");
     }
@@ -148,10 +164,11 @@ fn create_fixture(app: &AppHandle) -> tauri::Result<Webview> {
         .build()?;
     println!("Native fixture windows created");
     let view = source.add_child(
-        WebviewBuilder::new(VIEW, WebviewUrl::App("workspace-probe.html".into()))
-            .on_page_load(|_, payload| {
+        WebviewBuilder::new(VIEW, WebviewUrl::App("workspace-probe.html".into())).on_page_load(
+            |_, payload| {
                 println!("Page {:?}: {}", payload.event(), payload.url());
-            }),
+            },
+        ),
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(680.0, 440.0),
     )?;
@@ -163,14 +180,24 @@ fn create_fixture(app: &AppHandle) -> tauri::Result<Webview> {
 }
 
 fn main() {
+    // Use the exact production asset pipeline. The test-only HTML and JS
+    // are copied into frontendDist before compiling this example.
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows.clear();
+    context.config_mut().app.with_global_tauri = true;
+    context.config_mut().identifier = "com.xzcode.shell-ex.workspace-probe".into();
     tauri::Builder::default()
         .manage(ProbeState::default())
         .invoke_handler(tauri::generate_handler![probe_ping, probe_subscribe])
         .setup(|app| {
             let handle = app.handle().clone();
-            let html = handle.asset_resolver().get("workspace-probe.html".into())
+            let html = handle
+                .asset_resolver()
+                .get("workspace-probe.html".into())
                 .ok_or("Embedded probe document missing")?;
-            if !String::from_utf8_lossy(html.bytes.as_ref()).contains("SHELL_EX_WORKSPACE_PROBE_DOCUMENT") {
+            if !String::from_utf8_lossy(html.bytes.as_ref())
+                .contains("SHELL_EX_WORKSPACE_PROBE_DOCUMENT")
+            {
                 return Err("Unexpected embedded probe document".into());
             }
             println!("Embedded fixture identity verified");
@@ -185,12 +212,16 @@ fn main() {
                     Err(error) => Err(error.to_string()),
                 };
                 match result {
-                    Ok(()) => finish(&handle, 0, "WORKSPACE_REPARENT_OK: eight native moves preserved DOM, IPC and channel"),
+                    Ok(()) => finish(
+                        &handle,
+                        0,
+                        "WORKSPACE_REPARENT_OK: eight native moves preserved DOM, IPC and channel",
+                    ),
                     Err(error) => finish(&handle, 1, &error),
                 }
             });
             Ok(())
         })
-        .run(tauri::generate_context!("tauri.workspace-probe.conf.json"))
+        .run(context)
         .expect("Could not start the isolated native workspace probe");
 }

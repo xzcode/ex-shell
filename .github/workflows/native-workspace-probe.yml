@@ -37,6 +37,8 @@ jobs:
       - name: Build existing UI assets for the desktop library
         working-directory: apps/desktop
         run: npm ci && npm run build
+      - name: Prepare test-only embedded fixture
+        run: python scripts/prepare_workspace_probe.py
       - name: Compile isolated migration example
         run: cargo build --locked -p shell-ex --example workspace_reparent_probe --features native-workspace-probe
       - name: Run actual GTK WebView migration under Xvfb
