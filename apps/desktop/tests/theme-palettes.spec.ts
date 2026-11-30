@@ -61,6 +61,24 @@ test("seven workspace themes have matching previews, differentiated regions, rea
         text: surface("--text"), muted: surface("--muted"), secondary: surface("--secondary"),
         primary: surface("--accent-strong"), primaryFg: surface("--primary-fg"),
         terminal: surface("--terminal"), scheme: tokens.colorScheme,
+        monitorFills: (["normal", "warn", "danger"] as const).map((state) => {
+          const bar = document.createElement("div");
+          bar.className = "monitor-bar";
+          const fill = document.createElement("span");
+          fill.className = "monitor-bar-fill " + state;
+          bar.append(fill);
+          document.body.append(bar);
+          try {
+            return {
+              track: getComputedStyle(bar).backgroundColor,
+              fill: getComputedStyle(fill).backgroundColor,
+              expected: toRGB(surface("--monitor-fill-" + state)),
+              hex: surface("--monitor-fill-" + state),
+              original: surface("--" + ({normal:"green", warn:"amber", danger:"red"} as const)[state]),
+            };
+          } finally { bar.remove(); }
+        }),
+        monitorTrack: surface("--border"),
       };
     }, regions);
     expect(result.previews).toEqual(swatches);
@@ -75,6 +93,20 @@ test("seven workspace themes have matching previews, differentiated regions, rea
       expect(contrast(result.muted, surface), id + " muted text on " + surface).toBeGreaterThanOrEqual(4.5);
     }
     expect(contrast(result.primary, result.primaryFg), id + " primary button").toBeGreaterThanOrEqual(4.5);
+    const expectedFills = {"graphite":["#8dd7b4","#e4c492","#f1a8af"],"black":["#97dcb4","#e4c28a","#f1a9a9"],"gray":["#a9e2ba","#f1d4a0","#f8b7b7"],"aurora":["#94d8ba","#e7cc9d","#efaba5"],"soft-white":["#27664a","#795617","#9f3a43"],"mist":["#286d56","#7a5b21","#a4414e"],"light":["#256e55","#78561e","#a53b4e"]};
+    expect(result.monitorFills.map(item => item.hex)).toEqual(expectedFills[id]);
+    for (const item of result.monitorFills) {
+      expect(item.fill).toBe(item.expected);
+      const rgb = result.monitorTrack.slice(1).match(/.{2}/g)!.map(h => parseInt(h, 16));
+      expect(item.track).toBe("rgb(" + rgb.join(", ") + ")");
+      expect(luminance(item.hex)).toBeGreaterThanOrEqual(luminance(item.original));
+      if (id === "soft-white") {
+        // Preserve the existing darker fill on this particularly light track.
+        expect(item.hex).toBe(item.original);
+      } else {
+        expect(contrast(item.hex, result.monitorTrack)).toBeGreaterThanOrEqual(3);
+      }
+    }
     if (id === "gray" || id === "soft-white") {
       await page.screenshot({ path: info.outputPath("workbench-" + id + ".png") });
       await page.reload();

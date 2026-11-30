@@ -28,6 +28,9 @@
   --green: #83d3ad;
   --amber: #e2bf89;
   --red: #f0a0a8;
+  --monitor-fill-normal: #8dd7b4;
+  --monitor-fill-warn: #e4c492;
+  --monitor-fill-danger: #f1a8af;
   --shadow: 0 24px 90px #0008;
   --input: #202832;
   --selected: #40566e;
@@ -65,6 +68,9 @@
   --green: #8ed9ae;
   --amber: #e2bd80;
   --red: #f0a2a2;
+  --monitor-fill-normal: #97dcb4;
+  --monitor-fill-warn: #e4c28a;
+  --monitor-fill-danger: #f1a9a9;
   --shadow: 0 24px 90px #000b;
   --input: #151515;
   --selected: #404040;
@@ -102,6 +108,9 @@
   --green: #a2dfb4;
   --amber: #f0d098;
   --red: #f7b1b1;
+  --monitor-fill-normal: #a9e2ba;
+  --monitor-fill-warn: #f1d4a0;
+  --monitor-fill-danger: #f8b7b7;
   --shadow: 0 24px 90px #0008;
   --input: #363636;
   --selected: #526575;
@@ -139,6 +148,9 @@
   --green: #8bd5b4;
   --amber: #e5c894;
   --red: #eea49d;
+  --monitor-fill-normal: #94d8ba;
+  --monitor-fill-warn: #e7cc9d;
+  --monitor-fill-danger: #efaba5;
   --shadow: 0 20px 70px #0007;
   --input: #1f2d27;
   --selected: #456555;
@@ -176,6 +188,9 @@
   --green: #27664a;
   --amber: #795617;
   --red: #9f3a43;
+  --monitor-fill-normal: #27664a;
+  --monitor-fill-warn: #795617;
+  --monitor-fill-danger: #9f3a43;
   --shadow: 0 24px 90px #27322930;
   --input: #eeede9;
   --selected: #c7d7e2;
@@ -213,6 +228,9 @@
   --green: #256b53;
   --amber: #78591e;
   --red: #a33e4b;
+  --monitor-fill-normal: #286d56;
+  --monitor-fill-warn: #7a5b21;
+  --monitor-fill-danger: #a4414e;
   --shadow: 0 20px 70px #243f5926;
   --input: #f5f7f8;
   --selected: #d1e2f1;
@@ -250,6 +268,9 @@
   --green: #226c52;
   --amber: #76531b;
   --red: #a4384b;
+  --monitor-fill-normal: #256e55;
+  --monitor-fill-warn: #78561e;
+  --monitor-fill-danger: #a53b4e;
   --shadow: 0 24px 90px #17324c30;
   --input: #fafbfd;
   --selected: #d3e2f7;
@@ -2733,9 +2754,9 @@ select:not([multiple]) {
 .monitor-metric-card small { display:block; margin-top:8px; font-size:9px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .monitor-bar { height:6px; border-radius:3px; background:var(--border); overflow:hidden; flex:1; }
 .monitor-metric-card > .monitor-bar { margin-top:11px; }
-.monitor-bar-fill { display:block; height:100%; border-radius:3px; background:var(--green); transition:width .25s ease; }
-.monitor-bar-fill.warn { background:var(--amber); }
-.monitor-bar-fill.danger { background:var(--red); }
+.monitor-bar-fill { display:block; height:100%; border-radius:3px; background:var(--monitor-fill-normal); transition:width .25s ease; }
+.monitor-bar-fill.warn { background:var(--monitor-fill-warn); }
+.monitor-bar-fill.danger { background:var(--monitor-fill-danger); }
 .monitor-card-heading { display:flex; align-items:center; gap:8px; justify-content:space-between; margin-bottom:8px; }
 .monitor-card-heading h4 { margin:0; }
 .monitor-traffic-select {
