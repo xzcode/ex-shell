@@ -14,8 +14,8 @@ use std::{
 use tauri::{
     ipc::{Channel, InvokeBody},
     webview::WebviewBuilder,
-    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, Webview,
-    WebviewUrl, WebviewWindowBuilder,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State,
+    Webview, WebviewUrl, WebviewWindowBuilder,
 };
 
 const MAIN: &str = "main";
@@ -1387,7 +1387,11 @@ pub async fn workspace_native_move(
     let (target, before, created) = match (target, hit) {
         (Some(target), _) if target != "new" => (target, before, false),
         (None, Some((target, before))) => (target, before, false),
-        _ => (coordinator.create_window(&app, source, physical)?, None, true),
+        _ => (
+            coordinator.create_window(&app, source, physical)?,
+            None,
+            true,
+        ),
     };
     let result = coordinator.move_one(&app, source, &session_id, &target, before.as_deref());
     if result.is_err() && created {
