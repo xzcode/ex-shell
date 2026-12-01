@@ -182,20 +182,26 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   const attemptsRef = useRef<ConnectionAttempt[]>([]);
   const [selectedAttempt,setSelectedAttempt] = useState<string|null>(null);
   const selectedAttemptRef = useRef<string|null>(null);
+  const selectionEpoch = useRef(0);
   const attemptControllers = useRef(new Map<string,AbortController>());
   const attemptEdit = useRef(false);
   function changeAttempts(fn:(old:ConnectionAttempt[])=>ConnectionAttempt[]) {
     const next=fn(attemptsRef.current);attemptsRef.current=next;setAttempts(next);
   }
   function chooseAttempt(id:string|null) {
+    selectionEpoch.current++;
     selectedAttemptRef.current=id;setSelectedAttempt(id);
   }
   function patchAttempt(id:string,patch:Partial<ConnectionAttempt>) {
     changeAttempts(old=>old.map(attempt=>attempt.id===id?{...attempt,...patch}:attempt));
   }
-  function removeAttempt(id:string) {
+  function removeAttempt(id:string,preferLive=false) {
+    const index=attemptsRef.current.findIndex(a=>a.id===id);
     changeAttempts(old=>old.filter(attempt=>attempt.id!==id));
-    if(selectedAttemptRef.current===id)chooseAttempt(null);
+    if(selectedAttemptRef.current===id){
+      const remaining=attemptsRef.current;
+      chooseAttempt(preferLive || sessionRef.current.length ? null : remaining[Math.max(0,Math.min(index,remaining.length-1))]?.id || null);
+    }
   }
   function cancelAttempt(id:string) {
     attemptControllers.current.get(id)?.abort();
@@ -267,6 +273,8 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     if (next.revision === nativeRevision.current) return;
     nativeRevision.current = next.revision;
     setNativeSnapshot(next);
+    sessionRef.current=next.sessions;
+    activeRef.current=next.activeId;
     setSessions(next.sessions);
     setActiveId(next.activeId);
     setTabOrder(next.sessions.map(s => s.id));
@@ -572,7 +580,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         if(!host)throw new Error(tr("连接配置不存在，请重新创建连接。"));
         patchAttempt(attempt.id,{host,status:retry?"reconnecting":"connecting",stage:"正在验证服务器身份…"});
         const ok=await performConnection(host,false,controller.signal,undefined,attempt);
-        if(ok)removeAttempt(attempt.id);
+        if(ok)removeAttempt(attempt.id,true);
         else if(!controller.signal.aborted)changeAttempts(old=>old.map(a=>a.id===attempt.id?{...a,status:"failed",error:a.error||tr("连接已取消或未完成。")}:a));
         return ok;
       } catch(error) {
@@ -624,7 +632,6 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     }
     if(cancelled())return false;
     setConnecting((s) => new Set(s).add(host.id));
-    setPalette(false);
     try {
       if (
         host.jumpHostId &&
@@ -800,9 +807,10 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   async function selectSession(id: string) {
     if(attemptsRef.current.some(a=>a.id===id)){chooseAttempt(id);return;}
     if (nativeWorkspaceMode) {
+      const epoch=++selectionEpoch.current;
       try {
         applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_activate",{sessionId:id}));
-        chooseAttempt(null);
+        if(selectionEpoch.current===epoch)chooseAttempt(null);
       }
       catch (e) { notify(errorText(e),"error"); }
       return;

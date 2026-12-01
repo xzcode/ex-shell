@@ -1255,7 +1255,7 @@ pub async fn workspace_native_register(
                 .as_ref()
                 .map_or(true, |old| active.as_ref() == Some(old))
         });
-        if select && !protected {
+        if (select || active.is_none()) && !protected {
             group.set_active(id);
         }
         r.revision = r.revision.wrapping_add(1);
