@@ -99,7 +99,7 @@ export function FilePanel({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{path: string; sessionId: string} | null>(null);
   const [plainEditor, setPlainEditor] = useState(false);
   const [defaultPlainEditor, setDefaultPlainEditor] = useState(() => {
     try { return localStorage.getItem("shell-ex-default-text-editor") === "plain"; }
@@ -220,6 +220,7 @@ export function FilePanel({
       setPath(".");
       setInputPath(".");
       setSudoContext(null);
+      setEditing(null);
     }
     if (sudoDialog && (!active || sudoDialog.ownerId !== normalRemote?.id)) {
       sudoAttempt.current++;
@@ -443,7 +444,7 @@ export function FilePanel({
     // native sessions open the shared standalone editor without changing tab.
     if (elevated || !native) {
       setPlainEditor(plain);
-      setEditing(entry.path);
+      setEditing({path:entry.path, sessionId:remote.id});
       return;
     }
     const id = remote.id, hostName = normalRemote?.name || remote.name;
@@ -455,7 +456,7 @@ export function FilePanel({
           await api("editor_window_open", {sessionId:id,path:entry.path,hostName,plainText:plain});
         } else {
           setPlainEditor(plain);
-          setEditing(entry.path);
+          setEditing({path:entry.path, sessionId:id});
         }
       } catch (e) { notify(errorText(e), "error"); }
     })();
@@ -1207,7 +1208,7 @@ export function FilePanel({
           </Field>
         </Modal>
       )}
-      {(active || retainInactiveEditor) && editing && (
+      {(active || retainInactiveEditor) && editing && editing.sessionId === remote.id && (!elevated || active) && (
         <Suspense
           fallback={
             <div className="editor-loading">
@@ -1216,14 +1217,16 @@ export function FilePanel({
           }
         >
           <EditorDialog
-            sessionId={remote.id}
+            key={editing.sessionId + ":" + editing.path}
+            sessionId={editing.sessionId}
             elevated={!!elevated}
-            path={editing}
+            interactive={active && visible}
+            path={editing.path}
             plainText={plainEditor}
             notify={notify}
             onClose={() => {
               setEditing(null);
-              void load();
+              if (sessionIdentity.current === editing.sessionId) void load(true);
             }}
           />
         </Suspense>

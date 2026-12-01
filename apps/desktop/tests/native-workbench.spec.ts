@@ -62,6 +62,9 @@ test("native session renderer keeps ordinary file state and one terminal subscri
     let context:any={session,active:true,visible:true,terminalOnly:false,split:"none",secondaryId:null,monitorDetached:false,windowId:"main",settings:{theme:"gray",monitorInterval:3,fontSize:13,fontFamily:"monospace",scrollback:10000},workspace:{}};
     let callbacks=0,subscriptions=0,files=0;
     let changed=false;
+    let savePending: (()=>void)|undefined;
+    let sudoVersion="root1", sudoText="root original";
+    let denySave=false;
     const handlers=new Map<number,(event:any)=>void>();
     let directoryHandler:number|undefined;
     let releaseHome: (()=>void) | undefined;
@@ -77,6 +80,18 @@ test("native session renderer keeps ordinary file state and one terminal subscri
           case "workspace_native_subscribe": subscriptions++;return null;
           case "editor_window_enabled":return true;
           case "editor_window_open":return null;
+          case "plugin:dialog|ask":return true;
+          case "sftp_sudo_enable":return "sudo-fixture";
+          case "sftp_sudo_disable":return null;
+          case "file_read":return {path:args.path,text:sudoText,version:sudoVersion,size:sudoText.length};
+          case "file_save":{
+            if(args.sessionId!=="sudo-fixture")throw {message:"Wrong sudo context"};
+            if(args.expectedVersion!==sudoVersion)throw {message:"Wrong sudo version"};
+            await new Promise<void>(resolve=>{savePending=resolve;});
+            if(denySave)throw {message:"Fixture save conflict"};
+            sudoText=args.text;sudoVersion+="x";
+            return {path:args.path,text:sudoText,version:sudoVersion,size:sudoText.length};
+          }
           case "sftp_realpath":
             files++;
             if(args.path===".") return new Promise<string>(resolve=>{releaseHome=()=>resolve("/app");});
@@ -97,7 +112,7 @@ test("native session renderer keeps ordinary file state and one terminal subscri
         }
       }
     }});
-    Object.defineProperty(window,"__nativeViewFixture",{value:{change:(patch:any)=>{context={...context,...patch};},files:()=>files,subscriptions:()=>subscriptions,requests:()=>requests,homePending:()=>!!releaseHome,releaseHome:()=>{releaseHome?.();releaseHome=undefined;},directoryReady:()=>directoryHandler!==undefined,editorChange:(sessionId:string,directory:string)=>{changed=true;if(directoryHandler!==undefined)handlers.get(directoryHandler)?.({event:"remote-editor-directory-changed",id:directoryHandler,payload:{sessionId,directory}});}}});
+    Object.defineProperty(window,"__nativeViewFixture",{value:{change:(patch:any)=>{context={...context,...patch};},files:()=>files,subscriptions:()=>subscriptions,requests:()=>requests,homePending:()=>!!releaseHome,releaseHome:()=>{releaseHome?.();releaseHome=undefined;},directoryReady:()=>directoryHandler!==undefined,savePending:()=>!!savePending,releaseSave:(fail:boolean)=>{denySave=fail;savePending?.();savePending=undefined;},editorChange:(sessionId:string,directory:string)=>{changed=true;if(directoryHandler!==undefined)handlers.get(directoryHandler)?.({event:"remote-editor-directory-changed",id:directoryHandler,payload:{sessionId,directory}});}}});
   });
   await page.setViewportSize({width:1500,height:930});
   await page.goto("/");
@@ -157,4 +172,41 @@ test("native session renderer keeps ordinary file state and one terminal subscri
   await expect(path).toHaveValue("/app/logs");
   await expect(page.locator(".terminal-canvas")).toHaveAttribute("data-fixture-mounted","yes");
   expect(await page.evaluate(()=>(window as any).__nativeViewFixture.files())).toBe(beforeChange+2);
+
+  // Elevated edits use the existing revocable SFTP context, not the shared editor.
+  await page.locator(".sudo-mode-button").click();
+  await expect(page.locator(".sudo-mode-button")).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".file-panel")).toHaveAttribute("data-loaded-path","/app/logs");
+  await selectedRow.dblclick();
+  const sudoEditor=page.getByRole("dialog",{name:/\[sudo\]/});
+  const code=sudoEditor.locator(".monaco-editor .view-lines");
+  await expect(code).toContainText("root original");
+  await code.click({position:{x:15,y:10}});
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText("root edited");
+  await expect(code).toContainText("root edited");
+  await sudoEditor.getByRole("button",{name:/^保存/}).click();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeViewFixture.savePending())).toBe(true);
+  const saveCalls=()=>page.evaluate(()=>(window as any).__nativeViewFixture.requests().filter((r:any)=>r.command==="file_save"));
+  expect(await saveCalls()).toHaveLength(1);
+  await page.keyboard.press("Control+s");
+  await sudoEditor.getByRole("button",{name:"关闭",exact:true}).click();
+  await expect(sudoEditor).toBeVisible();
+  expect(await saveCalls()).toHaveLength(1);
+  await page.evaluate(()=>(window as any).__nativeViewFixture.releaseSave(true));
+  await expect(sudoEditor).toContainText("Fixture save conflict");
+  await expect(code).toContainText("root edited");
+  await sudoEditor.getByRole("button",{name:/^保存/}).click();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeViewFixture.savePending())).toBe(true);
+  await page.evaluate(()=>(window as any).__nativeViewFixture.releaseSave(false));
+  await expect(sudoEditor.getByRole("button",{name:/^保存/})).toBeDisabled();
+  expect((await saveCalls()).map((r:any)=>r.args)).toEqual([
+    {sessionId:"sudo-fixture",path:"/app/logs/example.log",text:"root edited",expectedVersion:"root1"},
+    {sessionId:"sudo-fixture",path:"/app/logs/example.log",text:"root edited",expectedVersion:"root1"},
+  ]);
+  await sudoEditor.getByRole("button",{name:"关闭",exact:true}).click();
+  await expect(sudoEditor).toHaveCount(0);
+  await page.locator(".sudo-mode-button").click();
+  await expect(page.locator(".sudo-mode-button")).toHaveAttribute("aria-pressed","false");
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeViewFixture.requests().some((r:any)=>r.command==="sftp_sudo_disable"&&r.args.contextId==="sudo-fixture"))).toBe(true);
 });

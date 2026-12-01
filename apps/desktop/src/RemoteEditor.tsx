@@ -1,5 +1,5 @@
 import { tr } from "./i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
@@ -87,6 +87,7 @@ export default function RemoteEditor({
   path,
   plainText = false,
   elevated = false,
+  interactive = true,
   notify,
   onClose,
 }: {
@@ -94,6 +95,7 @@ export default function RemoteEditor({
   path: string;
   plainText?: boolean;
   elevated?: boolean;
+  interactive?: boolean;
   notify: Notify;
   onClose: () => void;
 }) {
@@ -106,65 +108,118 @@ export default function RemoteEditor({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const dirty = !!file && text !== file.text;
-  useEffect(() => {
-    setDraftDirty(sessionId + ":" + path, dirty);
-    return () => setDraftDirty(sessionId + ":" + path, false);
-  }, [sessionId, path, dirty]);
-  const load = useCallback(async () => {
+  const draftId = sessionId + ":" + path;
+  const mounted = useRef(false);
+  const operation = useRef(false);
+  const target = useRef(path);
+  const draft = useRef({file,text});
+  draft.current = {file,text};
+  const interactiveRef = useRef(interactive);
+  interactiveRef.current = interactive;
+  // Register an in-flight operation as protected even before React renders.
+  // Native tab switching already guards protected elevated drafts.
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      setDraftDirty(draftId, false);
+    };
+  }, [draftId]);
+  useLayoutEffect(() => {
+    setDraftDirty(draftId, dirty || (elevated && operation.current));
+  }, [draftId, dirty, elevated, busy]);
+  const begin = useCallback(() => {
+    if (!mounted.current || operation.current || !interactiveRef.current) return false;
+    operation.current = true;
+    if (elevated) setDraftDirty(draftId, true);
     setBusy(true);
     setError("");
+    return true;
+  }, [draftId, elevated]);
+  const finish = useCallback(() => {
+    operation.current = false;
+    if (!mounted.current) return;
+    const current = draft.current;
+    setDraftDirty(draftId, !!current.file && current.text !== current.file.text);
+    setBusy(false);
+  }, [draftId]);
+  const applyFile = useCallback((next: RemoteFile) => {
+    if (!mounted.current) return;
+    draft.current = {file:next,text:next.text};
+    setFile(next);
+    setText(next.text);
+  }, []);
+  const load = useCallback(async (confirmDiscard = false) => {
+    if (!begin()) return;
     try {
+      const current = draft.current;
+      if (confirmDiscard && current.file && current.text !== current.file.text &&
+          !(await confirmAction(tr("将放弃本地修改，重新读取远程文件。"), tr("重新载入")))) return;
+      if (!mounted.current || !interactiveRef.current) return;
       const next = await api<RemoteFile>("file_read", {
         sessionId,
-        path: targetPath,
+        path: target.current,
       });
-      setFile(next);
-      setText(next.text);
+      applyFile(next);
     } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [sessionId, targetPath]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  const close = useCallback(() => {
-    if (!dirty) onClose();
-    else
-      void confirmAction(
-        tr("尚有未保存的修改。关闭将放弃这些修改。"),
-        tr("关闭编辑器"),
-      ).then((ok) => {
-        if (ok) onClose();
-      });
-  }, [dirty, onClose]);
+      if (mounted.current) setError(errorText(e));
+    } finally { finish(); }
+  }, [sessionId, begin, finish, applyFile]);
+  useEffect(() => { void load(); }, [load]);
+  const close = useCallback(async () => {
+    if (saveAs || !begin()) return;
+    try {
+      const current = draft.current;
+      if (current.file && current.text !== current.file.text &&
+          !(await confirmAction(tr("尚有未保存的修改。关闭将放弃这些修改。"), tr("关闭编辑器")))) return;
+      if (mounted.current && interactiveRef.current) onClose();
+    } catch (e) {
+      if (mounted.current) setError(errorText(e));
+    } finally { finish(); }
+  }, [saveAs, begin, finish, onClose]);
   async function saveFile() {
-    if (!file || busy || saveAs) return;
-    setBusy(true);
-    setError("");
+    const current = draft.current;
+    if (saveAs || !current.file || current.text === current.file.text || !begin()) return;
     try {
       const next = await api<RemoteFile>("file_save", {
         sessionId,
-        path: file.path,
-        text,
-        expectedVersion: file.version,
+        path: current.file.path,
+        text: current.text,
+        expectedVersion: current.file.version,
       });
-      setFile(next);
-      setText(next.text);
-      notify(tr("文件已安全保存。"), "success");
+      if (mounted.current) {
+        applyFile(next);
+        notify(tr("文件已安全保存。"), "success");
+      }
     } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
+      if (mounted.current) setError(errorText(e));
+    } finally { finish(); }
+  }
+  async function saveCopy() {
+    const current = draft.current;
+    if (!current.file || !saveAsPath.trim() || !begin()) return;
+    try {
+      const next = await api<RemoteFile>("file_save", {
+        sessionId,
+        path: saveAsPath.trim(),
+        text: current.text,
+        expectedVersion: "missing",
+      });
+      if (!mounted.current) return;
+      applyFile(next);
+      target.current = next.path;
+      setTargetPath(next.path);
+      setSaveAll(false);
+      notify(tr("已保存为新文件。"), "success");
+    } catch (e) {
+      if (mounted.current) setError(errorText(e));
+    } finally { finish(); }
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        void saveFile();
-      }
+      if (!interactive || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (!saveAs && !operation.current) void saveFile();
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
@@ -173,7 +228,7 @@ export default function RemoteEditor({
     <Modal
       title={`${elevated ? "[sudo] " : ""}${dirty ? "● " : ""}${targetPath.split("/").pop()}`}
       subtitle={file?.path || targetPath}
-      onClose={close}
+      onClose={() => void close()}
       wide
       footer={
         <>
@@ -182,16 +237,7 @@ export default function RemoteEditor({
           <button
             className="button secondary"
             disabled={busy}
-            onClick={async () => {
-              if (
-                !dirty ||
-                (await confirmAction(
-                  tr("将放弃本地修改，重新读取远程文件。"),
-                  tr("重新载入"),
-                ))
-              )
-                void load();
-            }}
+            onClick={() => void load(true)}
           >
             <RefreshCw size={14} />{tr("重新载入")}</button>
           <button
@@ -227,9 +273,16 @@ export default function RemoteEditor({
             language={plainText ? "plaintext" : language(targetPath)}
             value={text}
             theme={editorTheme}
-            onChange={(value) => setText(value || "")}
+            onChange={(value) => {
+              if (operation.current || !interactiveRef.current) return;
+              const next = value ?? "";
+              draft.current = {...draft.current,text:next};
+              setDraftDirty(draftId, !!draft.current.file && next !== draft.current.file.text);
+              setText(next);
+            }}
             options={{
               fontSize: 13,
+              readOnly: busy || !interactive,
               minimap: { enabled: false },
               padding: { top: 12 },
               scrollBeyondLastLine: false,
@@ -255,37 +308,18 @@ export default function RemoteEditor({
         <Modal
           title={tr("另存为远程文件")}
           subtitle={tr("仅写入不存在的新路径，已有文件不会被覆盖。")}
-          onClose={() => setSaveAll(false)}
+          onClose={() => { if (!operation.current) setSaveAll(false); }}
           footer={
             <>
               <button
                 className="button secondary"
-                onClick={() => setSaveAll(false)}
+                disabled={busy}
+                onClick={() => { if (!operation.current) setSaveAll(false); }}
               >{tr("取消")}</button>
               <button
                 className="button primary"
                 disabled={busy || !saveAsPath.trim()}
-                onClick={async () => {
-                  setBusy(true);
-                  setError("");
-                  try {
-                    const next = await api<RemoteFile>("file_save", {
-                      sessionId,
-                      path: saveAsPath.trim(),
-                      text,
-                      expectedVersion: "missing",
-                    });
-                    setFile(next);
-                    setText(next.text);
-                    setTargetPath(next.path);
-                    setSaveAll(false);
-                    notify(tr("已保存为新文件。"), "success");
-                  } catch (e) {
-                    setError(errorText(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
+                onClick={() => void saveCopy()}
               >
                 {busy ? <Busy /> : tr("保存新文件")}
               </button>
@@ -295,6 +329,7 @@ export default function RemoteEditor({
           <Field label={tr("远程路径")}>
             <input
               value={saveAsPath}
+              disabled={busy}
               onChange={(e) => setSaveAllPath(e.target.value)}
             />
           </Field>
