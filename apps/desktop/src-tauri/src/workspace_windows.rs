@@ -921,7 +921,10 @@ impl NativeWorkspaces {
             ));
         }
         matches.sort_by(|a, b| b.0.cmp(&a.0));
-        Ok(matches.into_iter().next().map(|(_, id, before)| (id, before)))
+        Ok(matches
+            .into_iter()
+            .next()
+            .map(|(_, id, before)| (id, before)))
     }
     fn move_one(
         &self,
@@ -1289,8 +1292,12 @@ pub struct DropPoint {
 
 impl DropPoint {
     fn physical(&self, origin: PhysicalPosition<i32>, scale: f64) -> Result<PhysicalPosition<f64>> {
-        if !self.x.is_finite() || !self.y.is_finite() || self.x.abs() > 100_000.0
-            || self.y.abs() > 100_000.0 || !scale.is_finite() || scale <= 0.0
+        if !self.x.is_finite()
+            || !self.y.is_finite()
+            || self.x.abs() > 100_000.0
+            || self.y.abs() > 100_000.0
+            || !scale.is_finite()
+            || scale <= 0.0
         {
             return Err(failure("Invalid tab release position"));
         }
@@ -1316,7 +1323,9 @@ pub async fn workspace_native_move(
     // Snapshot the release position and source DPI before waiting for the
     // mutation gate. The pointer may already have moved when the gate opens.
     let physical = if target.is_none() {
-        let window = app.get_window(source).ok_or_else(|| failure("Source window is missing"))?;
+        let window = app
+            .get_window(source)
+            .ok_or_else(|| failure("Source window is missing"))?;
         let point = drop_point.ok_or_else(|| failure("Missing tab release position"))?;
         Some(point.physical(
             window.inner_position().map_err(native_error)?,
@@ -1670,10 +1679,17 @@ mod tests {
     #[test]
     fn tab_release_uses_source_origin_and_dpi_including_negative_displays() {
         let point = DropPoint { x: 120.0, y: -40.0 };
-        let physical = point.physical(PhysicalPosition::new(-1920, 100), 1.5).unwrap();
+        let physical = point
+            .physical(PhysicalPosition::new(-1920, 100), 1.5)
+            .unwrap();
         assert_eq!((physical.x, physical.y), (-1740.0, 40.0));
         assert!(point.physical(PhysicalPosition::new(0, 0), 0.0).is_err());
-        assert!(DropPoint { x: f64::NAN, y: 0.0 }.physical(PhysicalPosition::new(0, 0), 1.0).is_err());
+        assert!(DropPoint {
+            x: f64::NAN,
+            y: 0.0
+        }
+        .physical(PhysicalPosition::new(0, 0), 1.0)
+        .is_err());
     }
 
     #[test]

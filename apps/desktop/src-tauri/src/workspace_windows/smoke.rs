@@ -143,13 +143,23 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
 }
 
 async fn echo_marker(view: &Webview, id: &str, suffix: &str) -> std::result::Result<(), String> {
+    echo_marker_for(view, id, suffix, true).await
+}
+
+async fn echo_marker_for(
+    view: &Webview,
+    id: &str,
+    suffix: &str,
+    local: bool,
+) -> std::result::Result<(), String> {
     // The marker is assembled by the shell, so the echoed input alone cannot
     // satisfy the check. No network access, files or credentials are used.
-    #[cfg(windows)]
-    let command = format!("echo SHELL_EX_NATIVE_^{}\r", suffix);
-    #[cfg(not(windows))]
-    let command = format!("printf '%s%s\\n' SHELL_EX_NATIVE_ {}\r", suffix);
-    let args = serde_json::json!({"sessionId":id,"local":true,"data":STANDARD.encode(command)});
+    let command = if cfg!(windows) && local {
+        format!("echo SHELL_EX_NATIVE_^{}\r", suffix)
+    } else {
+        format!("printf '%s%s\\n' SHELL_EX_NATIVE_ {}\r", suffix)
+    };
+    let args = serde_json::json!({"sessionId":id,"local":local,"data":STANDARD.encode(command)});
     view.eval(format!(
         "window.__shellExSmokeWrite='pending'; window.__TAURI_INTERNALS__.invoke('terminal_write', {args}).then(()=>window.__shellExSmokeWrite='ok',e=>window.__shellExSmokeWrite=String(e?.message??e))"
     )).map_err(|e| e.to_string())?;
@@ -275,21 +285,31 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
         .then_some(()))
     })
     .await?;
-    let r = coordinator.lock().map_err(|e| e.to_string())?;
-    if r.routes.len() != 3
-        || r.routes
-            .values()
-            .any(|route| route.failed || route.channel.is_none())
     {
-        return Err("Unexpected reconnect, duplicate or failed terminal delivery".into());
+        let r = coordinator.lock().map_err(|e| e.to_string())?;
+        if r.routes.len() != 3
+            || r.routes
+                .values()
+                .any(|route| route.failed || route.channel.is_none())
+        {
+            return Err("Unexpected reconnect, duplicate or failed terminal delivery".into());
+        }
     }
-    println!("NATIVE_WORKBENCH_SMOKE_OK: actual local terminals, window ownership, dock, close and split");
+    println!("LOCAL_WORKBENCH_SMOKE_OK: actual local terminals, window ownership, dock, close and split");
+    #[cfg(target_os = "linux")]
+    if std::env::var("SHELL_EX_NATIVE_SMOKE_REMOTE").as_deref() == Ok("1") {
+        remote::exercise(app, &main).await?;
+    }
+    println!("NATIVE_WORKBENCH_SMOKE_OK: required native lifecycle checks passed");
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+mod remote;
+
 pub(crate) fn start(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let result = tokio::time::timeout(Duration::from_secs(180), exercise(&app)).await;
+        let result = tokio::time::timeout(Duration::from_secs(270), exercise(&app)).await;
         match result {
             Ok(Ok(())) => app.exit(0),
             Ok(Err(error)) => {
