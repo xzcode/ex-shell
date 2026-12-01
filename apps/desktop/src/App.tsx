@@ -25,7 +25,6 @@ import {
   Command,
   Check,
   AlertCircle,
-  LoaderCircle,
   Monitor,
   LockKeyhole,
   RefreshCw,
@@ -62,7 +61,8 @@ import {
 import { MonitorPanel } from "./MonitorPanel";
 import { SettingsDialog } from "./SettingsDialog";
 import { LinuxHelpDialog } from "./LinuxHelpDialog";
-import workspaceLogo from "../src-tauri/icons/128x128@2x.png";
+import { version } from "../package.json";
+import { WorkspaceWelcome, ConnectionStatusPanel, attemptSession, type ConnectionAttempt } from "./ConnectionViews";
 import { VaultDialog, type VaultStatus } from "./VaultDialog";
 import { hasDirtyDrafts } from "./drafts";
 import { SessionTabStrip } from "./SessionTabStrip";
@@ -80,6 +80,21 @@ type SecretPrompt = {
   host: Host;
   resolve: (answer: PromptAnswer | null) => void;
 };
+function connectionPrompt<T>(signal:AbortSignal|undefined,fallback:T,
+  open:(resolve:(value:T)=>void)=>void,dismiss:(resolve:(value:T)=>void)=>void):Promise<T>{
+  return new Promise<T>(resolve=>{
+    let done=false;
+    function finish(value:T){
+      if(done)return;done=true;
+      signal?.removeEventListener("abort",abort);
+      resolve(value);
+    }
+    function abort(){dismiss(finish);finish(fallback);}
+    if(signal?.aborted){finish(fallback);return;}
+    signal?.addEventListener("abort",abort,{once:true});
+    open(finish);
+  });
+}
 const labels: Record<string, string> = {
   connected: "已连接",
   connecting: "连接中",
@@ -160,7 +175,37 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   const [bootError, setBootError] = useState("");
   const [help, setHelp] = useState(false);
   const [linuxHelp, setLinuxHelp] = useState(false);
-  const connectionLock = useRef(false);
+  // Pending UI tabs are not SSH transports. Only a successful handshake is
+  // registered with the native coordinator. Serialize authentication dialogs.
+  const connectionQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const [attempts,setAttempts] = useState<ConnectionAttempt[]>([]);
+  const attemptsRef = useRef<ConnectionAttempt[]>([]);
+  const [selectedAttempt,setSelectedAttempt] = useState<string|null>(null);
+  const selectedAttemptRef = useRef<string|null>(null);
+  const attemptControllers = useRef(new Map<string,AbortController>());
+  const attemptEdit = useRef(false);
+  function changeAttempts(fn:(old:ConnectionAttempt[])=>ConnectionAttempt[]) {
+    const next=fn(attemptsRef.current);attemptsRef.current=next;setAttempts(next);
+  }
+  function chooseAttempt(id:string|null) {
+    selectedAttemptRef.current=id;setSelectedAttempt(id);
+  }
+  function patchAttempt(id:string,patch:Partial<ConnectionAttempt>) {
+    changeAttempts(old=>old.map(attempt=>attempt.id===id?{...attempt,...patch}:attempt));
+  }
+  function removeAttempt(id:string) {
+    changeAttempts(old=>old.filter(attempt=>attempt.id!==id));
+    if(selectedAttemptRef.current===id)chooseAttempt(null);
+  }
+  function cancelAttempt(id:string) {
+    attemptControllers.current.get(id)?.abort();
+    removeAttempt(id);
+  }
+  function enqueueConnection(task:()=>Promise<boolean>):Promise<boolean> {
+    const result=connectionQueue.current.then(task);
+    connectionQueue.current=result.then(()=>undefined,()=>undefined);
+    return result;
+  }
   const closingSessions = useRef(new Set<string>());
   const activeRef = useRef(activeId);
   activeRef.current = activeId;
@@ -177,6 +222,9 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   const sessionSequence = useRef(new Map<string, number>());
   const active = sessions.find((s) => s.id === activeId) || null;
   const orderedSessions = reconcileTabIds(tabOrder, sessions.map(s => s.id)).map(id => sessions.find(s => s.id === id)!);
+  const activeAttempt=attempts.find(attempt=>attempt.id===selectedAttempt);
+  const pendingTabs=attempts.map(attemptSession);
+  const pendingIds=new Set(pendingTabs.map(tab=>tab.id));
   useEffect(() => {
     setTabOrder(previous => {
       const next = reconcileTabIds(previous, sessions.map(s => s.id));
@@ -184,6 +232,8 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     });
   }, [sessions]);
   function reorderTab(id: string, before: string | null) {
+    if (attemptsRef.current.some(a=>a.id===id)) return;
+    if (attemptsRef.current.some(a=>a.id===before)) before=null;
     setTabOrder(previous => moveTabBefore(reconcileTabIds(previous, sessionRef.current.map(s => s.id)), id, before));
   }
   const panelKey = active?.id ?? "__empty";
@@ -257,9 +307,9 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     void syncShared();
     return () => { disposed = true; clearTimeout(timer); };
   }, [nativeWorkspaceMode]);
-  async function registerNativeSession(session: Session, replacesSessionId?: string) {
+  async function registerNativeSession(session: Session, replacesSessionId?: string, activate?: boolean) {
     try {
-      applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_register",{session,replacesSessionId:replacesSessionId ?? null}));
+      applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_register",{session,replacesSessionId:replacesSessionId ?? null,activate:activate ?? null}));
     } catch (e) {
       try { await api("session_close",{sessionId:session.id,local:session.local}); }
       catch (cleanup) { notify(errorText(cleanup),"error"); }
@@ -267,6 +317,8 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     }
   }
   async function moveNativeSession(id: string, target: string | null, before: string | null, dropPoint?: {x:number;y:number}) {
+    if(attemptsRef.current.some(a=>a.id===id))return;
+    if(attemptsRef.current.some(a=>a.id===before))before=null;
     try {
       await api("workspace_native_move",{sessionId:id,target,before,dropPoint:dropPoint ?? null});
       // Empty secondary windows are retired by the coordinator.
@@ -504,22 +556,62 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         setSessions((list) => [...list]);
       });
   }
-  async function connectHost(
+  async function launchAttempt(attempt:ConnectionAttempt,retry=false):Promise<boolean> {
+    if(attemptControllers.current.has(attempt.id))return false;
+    const controller=new AbortController();
+    attemptControllers.current.set(attempt.id,controller);
+    patchAttempt(attempt.id,{status:"queued",stage:"等待连接任务开始…",error:undefined});
+    chooseAttempt(attempt.id);
+    setManagerOpen(false);setPalette(false);
+    return enqueueConnection(async()=>{
+      try {
+        if(controller.signal.aborted)return false;
+        const fresh=await api<Host[]>("hosts_list");
+        if(controller.signal.aborted)return false;
+        const host=fresh.find(item=>item.id===attempt.host.id);
+        if(!host)throw new Error(tr("连接配置不存在，请重新创建连接。"));
+        patchAttempt(attempt.id,{host,status:retry?"reconnecting":"connecting",stage:"正在验证服务器身份…"});
+        const ok=await performConnection(host,false,controller.signal,undefined,attempt);
+        if(ok)removeAttempt(attempt.id);
+        else if(!controller.signal.aborted)changeAttempts(old=>old.map(a=>a.id===attempt.id?{...a,status:"failed",error:a.error||tr("连接已取消或未完成。")}:a));
+        return ok;
+      } catch(error) {
+        if(!controller.signal.aborted)patchAttempt(attempt.id,{status:"failed",error:errorText(error)});
+        return false;
+      } finally {
+        attemptControllers.current.delete(attempt.id);
+      }
+    });
+  }
+  function connectHost(host:Host,automatic=false,signal?:AbortSignal,replacesSessionId?:string):Promise<boolean> {
+    if(!native){
+      notify(tr("当前是界面预览，请使用桌面应用连接 SSH 服务器。"),"info");
+      return Promise.resolve(false);
+    }
+    if(automatic)return enqueueConnection(()=>performConnection(host,true,signal,replacesSessionId));
+    const sequence=(sessionSequence.current.get(host.id)||0)+1;
+    sessionSequence.current.set(host.id,sequence);
+    const attempt:ConnectionAttempt={
+      id:"attempt-"+crypto.randomUUID(),host,name:sequence===1?host.name:host.name+" ("+sequence+")",
+      status:"queued",stage:"等待连接任务开始…",createdAt:Date.now(),
+    };
+    changeAttempts(old=>[...old,attempt]);
+    return launchAttempt(attempt);
+  }
+  async function performConnection(
     host: Host,
     automatic = false,
     signal?: AbortSignal,
     replacesSessionId?: string,
+    attempt?: ConnectionAttempt,
   ): Promise<boolean> {
     let secret: SecretInput | null = null;
     let rememberSecret = false;
     let stopListening: (() => void) | undefined;
     // A reconnect belongs to its source tab, including a native call already in flight.
-    const cancelled = () => automatic && !!signal?.aborted;
+    const cancelled = () => !!signal?.aborted;
     if (cancelled()) return false;
-    if (connectionLock.current) {
-      if (!automatic) notify(tr("请先完成当前连接的身份核验。"), "info");
-      return false;
-    }
+    const stage = (message:string) => {if(attempt)patchAttempt(attempt.id,{stage:message});};
     if (hasDirtyDrafts()) {
       if (automatic) return false;
       if (
@@ -530,12 +622,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       )
         return false;
     }
-    if (connecting.has(host.id)) return false;
-    if (!native) {
-      notify(tr("当前是界面预览，请使用桌面应用连接 SSH 服务器。"), "info");
-      return false;
-    }
-    connectionLock.current = true;
+    if(cancelled())return false;
     setConnecting((s) => new Set(s).add(host.id));
     setPalette(false);
     try {
@@ -551,10 +638,11 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       if (!info.trusted) {
         if (automatic)
           throw new Error(tr("主机指纹需要手动核验，已暂停自动重连。"));
-        const accept = await new Promise<boolean>((resolve) =>
-          setTrust({ host, info, resolve }),
-        );
-        if (!accept) return false;
+        stage("等待确认服务器指纹…");
+        const accept = await connectionPrompt(signal,false,
+          resolve=>setTrust({host,info,resolve}),
+          resolve=>setTrust(current=>current?.resolve===resolve?null:current));
+        if (!accept || cancelled()) return false;
       }
       if (host.authMethod === "password" || host.authMethod === "key") {
         let saved = false;
@@ -566,10 +654,11 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
             const status = await api<VaultStatus>("vault_status");
             if (status.initialized && !status.unlocked) {
               if (automatic) throw new Error(tr("本地密码库已锁定，请手动解锁后连接。"));
-              const unlocked = await new Promise<boolean>((resolve) =>
-                setVaultPrompt({ resolve }),
-              );
-              if (!unlocked) return false;
+              stage("等待解锁本地密码库…");
+              const unlocked = await connectionPrompt(signal,false,
+                resolve=>setVaultPrompt({resolve}),
+                resolve=>setVaultPrompt(current=>current?.resolve===resolve?null:current));
+              if (!unlocked || cancelled()) return false;
               saved = await api<boolean>("host_secret_status", { id: host.id });
             } else {
               throw e;
@@ -582,10 +671,11 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         if (cancelled()) return false;
         if (!saved) {
           if (automatic) throw new Error(tr("没有已保存的凭据，请手动重新连接。"));
-          const answer = await new Promise<PromptAnswer | null>((resolve) =>
-            setSecretPrompt({ host, resolve }),
-          );
-          if (!answer) return false;
+          stage("等待输入认证信息…");
+          const answer = await connectionPrompt<PromptAnswer|null>(signal,null,
+            resolve=>setSecretPrompt({host,resolve}),
+            resolve=>setSecretPrompt(current=>current?.resolve===resolve?null:current));
+          if (!answer || cancelled()) return false;
           secret = answer.secret;
           rememberSecret = answer.remember;
         }
@@ -602,13 +692,14 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
           list.filter((request) => !challenges.has(request.requestId)),
         );
       };
-      if (automatic && signal) {
+      if (signal) {
         signal.addEventListener("abort", cancelChallenges, { once: true });
         stopListening = () =>
           signal.removeEventListener("abort", cancelChallenges);
       }
       onEventChannel.onmessage = (event) => {
-        if (automatic && event.type === "auth") {
+        if (event.type === "auth") {
+          stage("等待服务器认证响应…");
           challenges.add(event.requestId);
           if (cancelled()) {
             cancelChallenges();
@@ -617,6 +708,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         }
         onEvent(event);
       };
+      stage("正在建立 SSH 会话…");
       const { sessionId: id, credentialSaveFailed } = await api<{
         sessionId: string;
         credentialSaveFailed: boolean;
@@ -636,23 +728,17 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
           forgetTerminal(id);
           statusRef.current.delete(id);
         } catch (error) {
-          const message = tr("自动重连已取消，但新会话未能关闭：{0}。请关闭此会话重试。", errorText(error));
+          const message = tr("连接已取消，但新会话未能关闭：{0}。请关闭此会话重试。", errorText(error));
           // Keep an actionable recovery tab, without restarting the cancelled connection.
           reconnecting.current.add(id);
-          setSessions((list) => [
-            ...list,
-            {
-              id,
-              hostId: host.id,
-              name: host.name,
-              local: false,
-              status: "error",
-              error: message,
-              terminalFailure: message,
-              connectedAt: Date.now(),
-            },
-          ]);
-          if (!hasDirtyDrafts()) setActiveId(id);
+          const recovery:Session={id,hostId:host.id,name:attempt?.name||host.name,local:false,status:"error",error:message,terminalFailure:message,connectedAt:Date.now()};
+          if(nativeWorkspaceMode){
+            try { await registerNativeSession(recovery,undefined,false); }
+            catch (registerError) { notify(errorText(registerError),"error"); }
+          }else{
+            setSessions(list=>[...list,recovery]);
+            if(!hasDirtyDrafts())setActiveId(id);
+          }
           notify(message, "error");
         }
         return false;
@@ -660,21 +746,26 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       const pending = statusRef.current.get(id);
       const source = replacesSessionId ? sessionRef.current.find(s => s.id === replacesSessionId) : undefined;
       const sequence = (sessionSequence.current.get(host.id) || 0) + 1;
-      if (!source) sessionSequence.current.set(host.id, sequence);
-      const tabName = source?.name || (sequence === 1 ? host.name : `${host.name} (${sequence})`);
+      if (!source && !attempt) sessionSequence.current.set(host.id, sequence);
+      const tabName = attempt?.name || source?.name || (sequence === 1 ? host.name : `${host.name} (${sequence})`);
       const nextSession: Session = {
         id, hostId:host.id, name:tabName, local:false, status:pending?.status || "connected",
         error:pending?.error, connectedAt:Date.now(),
       };
       if (nativeWorkspaceMode) {
-        await registerNativeSession(nextSession, replacesSessionId);
+        await registerNativeSession(nextSession, replacesSessionId,attempt?selectedAttemptRef.current===attempt.id:undefined);
+        if(cancelled()){
+          try { await api("session_close",{sessionId:id,local:false}); }
+          catch(error){notify(errorText(error),"error");}
+          return false;
+        }
       } else {
         setSessions(list => [...list,nextSession]);
         if (replacesSessionId && source) {
           setTabOrder(previous => reconcileTabIds(previous, sessionRef.current.map(s => s.id))
             .map(old => old === replacesSessionId ? id : old));
         }
-        if (!automatic) await selectSession(id);
+        if (!automatic && (!attempt || selectedAttemptRef.current===attempt.id)) setActiveId(id);
         else if (replacesSessionId && activeRef.current === replacesSessionId) setActiveId(id);
       }
       restoreRef.current = [];
@@ -688,11 +779,13 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         notify(tr("连接成功，但密码未能保存。请编辑连接重新保存。"), "error");
       return true;
     } catch (e) {
-      if (!cancelled()) notify(errorText(e), "error");
+      if (!cancelled()) {
+        if(attempt)patchAttempt(attempt.id,{status:"failed",error:errorText(e)});
+        notify(errorText(e), "error");
+      }
       return false;
     } finally {
       stopListening?.();
-      connectionLock.current = false;
       if (secret) {
         secret.password = null;
         secret.passphrase = null;
@@ -705,8 +798,12 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     }
   }
   async function selectSession(id: string) {
+    if(attemptsRef.current.some(a=>a.id===id)){chooseAttempt(id);return;}
     if (nativeWorkspaceMode) {
-      try { applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_activate",{sessionId:id})); }
+      try {
+        applyNativeSnapshot(await api<NativeWindowSnapshot>("workspace_native_activate",{sessionId:id}));
+        chooseAttempt(null);
+      }
       catch (e) { notify(errorText(e),"error"); }
       return;
     }
@@ -719,6 +816,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       ))
     )
       return;
+    chooseAttempt(null);
     setActiveId(id);
   }
   async function openLocal() {
@@ -746,6 +844,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       const next: Session = {id,hostId:null,name:tr("本地终端"),local:true,status:"connected",connectedAt:Date.now()};
       if (nativeWorkspaceMode) await registerNativeSession(next);
       else { setSessions(s => [...s,next]); await selectSession(id); }
+      chooseAttempt(null);
       setPalette(false);
       setManagerOpen(false);
     } catch (e) {
@@ -753,6 +852,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     }
   }
   async function closeSession(session: Session, force = false) {
+    if(attemptsRef.current.some(a=>a.id===session.id)){cancelAttempt(session.id);return;}
     if (
       !force &&
       (nativeWorkspaceMode || session.status === "connected" || hasDirtyDrafts()) &&
@@ -918,6 +1018,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
             )
           ) {
             cancelReconnects();
+            for(const controller of attemptControllers.current.values())controller.abort();
             for (const session of sessionRef.current)
               closingSessions.current.add(session.id);
             setSessions((list) =>
@@ -945,7 +1046,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   async function deleteHosts(targets: Host[]) {
     if (!targets.length) return;
     const ids = new Set(targets.map(h => h.id));
-    if (targets.some(h => connecting.has(h.id)) || sessionRef.current.some(s => s.hostId && ids.has(s.hostId))
+    if (targets.some(h => connecting.has(h.id) || attemptsRef.current.some(a=>a.host.id===h.id && a.status!=="failed")) || sessionRef.current.some(s => s.hostId && ids.has(s.hostId))
         || nativeWorkspaceMode && nativeSnapshot.globalHostIds?.some(id => ids.has(id))) {
       notify(tr("请先关闭此主机的会话。"), "info");
       return;
@@ -991,10 +1092,18 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   const allGroups = [...new Set([...hostGroups, ...hosts.map(h => h.group || "默认分组")])];
   const moveGroups = [...new Set(["默认分组", ...allGroups])];
   const secondary = sessions.filter((s) => s.id !== activeId).at(-1);
-  const splitEnabled = workspace.split !== "none" && !!secondary;
+  const splitEnabled = !activeAttempt && workspace.split !== "none" && !!secondary;
   const remembered = restoreRef.current
     .map((id) => hosts.find((h) => h.id === id))
     .filter((h): h is Host => !!h);
+  const recent=hosts.filter(host=>lastConnected[host.id]>0).sort((a,b)=>lastConnected[b.id]-lastConnected[a.id]).slice(0,5);
+  const welcome=<WorkspaceWelcome recent={recent} canImport={native} onManage={()=>setManagerOpen(true)}
+    onCreate={()=>{setNewHostGroup(undefined);setHostDialog(null);}}
+    onImport={()=>{setSettingsDataAction("ssh");setSettingsOpen(true);}}
+    onConnect={host=>void connectHost(host)}/>;
+  const connectionPanel=activeAttempt?<ConnectionStatusPanel attempt={activeAttempt}
+    onCancel={()=>cancelAttempt(activeAttempt.id)} onRetry={()=>void launchAttempt(activeAttempt,true)}
+    onEdit={()=>{const host=hosts.find(h=>h.id===activeAttempt.host.id);if(host){attemptEdit.current=true;setHostDialog(host);}else notify(tr("连接配置不存在，请重新创建连接。"),"error");}}/>:null;
   return (
     <div className="app-shell">
       <header
@@ -1004,7 +1113,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         <div className="brand">
           <span className="brand-mark">›_</span>
           <strong>Shell EX</strong>
-          <span className="version-tag">0.4.20</span>
+          <span className="version-tag">{version}</span>
         </div>
         <button className="button secondary small manage-hosts-button" onClick={() => setManagerOpen(true)}>
           <Server size={15} />{tr("连接管理")}
@@ -1036,7 +1145,8 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         onSelect={id => void selectSession(id)} onClose={session => void closeSession(session)}
         onNew={() => setManagerOpen(true)} onMove={(id,target,before,dropPoint) => void moveNativeSession(id,target,before,dropPoint)}
         onSplit={split => void api<NativeWindowSnapshot>("workspace_native_split",{split}).then(applyNativeSnapshot).catch(e => notify(errorText(e),"error"))}
-        notify={notify} connecting={connecting.size}/> : <div className="workspace-shell" ref={mainArea}>
+        notify={notify} connecting={connecting.size} pendingTabs={pendingTabs} pendingId={selectedAttempt}
+        welcome={welcome} connectionPanel={connectionPanel}/> : <div className="workspace-shell" ref={mainArea}>
         {panelSessions.map(s => (
           <MonitorPanel key={s?.id ?? "__empty"}
             visible={workspace.monitorVisible && monitorMode === "docked" && (s?.id ?? null) === (active?.id ?? null)}
@@ -1056,7 +1166,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         )}
         <main className="workbench">
           <div className="session-bar">
-            <SessionTabStrip sessions={orderedSessions} activeId={activeId}
+            <SessionTabStrip sessions={[...orderedSessions,...pendingTabs]} activeId={selectedAttempt||activeId} pendingIds={pendingIds}
               onSelect={id => void selectSession(id)}
               onClose={session => void closeSession(session)}
               onReorder={reorderTab} />
@@ -1120,15 +1230,11 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
               <div
                 className={`terminal-area ${splitEnabled ? "split-" + workspace.split : ""}`}
               >
-                {sessions.length === 0 && connecting.size === 0 && (
-                  <div className="workspace-idle" aria-hidden="true">
-                    <img src={workspaceLogo} alt="" draggable={false} />
-                  </div>
-                )}
+                {activeAttempt?connectionPanel:sessions.length===0?welcome:null}
                 {sessions.map((s) => (
                     <div
                       key={s.id}
-                      className={`terminal-slot${s.id === activeId ? " primary" : splitEnabled && s.id === secondary?.id ? " secondary" : " hidden"}`}
+                      className={`terminal-slot${activeAttempt?" hidden":s.id === activeId ? " primary" : splitEnabled && s.id === secondary?.id ? " secondary" : " hidden"}`}
                       onMouseDown={() => {
                         if (s.id !== activeId && workspace.split === "none")
                           setActiveId(s.id);
@@ -1138,8 +1244,8 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
                         session={s}
                         settings={settings}
                         visible={
-                          s.id === activeId ||
-                          (splitEnabled && s.id === secondary?.id)
+                          !activeAttempt && (s.id === activeId ||
+                          (splitEnabled && s.id === secondary?.id))
                         }
                         notify={notify}
                         onTransportFailure={terminalTransportFailure}
@@ -1165,10 +1271,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
                       )}
                     </div>
                   ))}
-                {connecting.size > 0 && (
-                  <div className="connecting-overlay">
-                    <LoaderCircle size={15} className="spin" />{tr("正在连接")}{" "}{connecting.size}{" "}{tr("台主机…")}</div>
-                )}
+
               </div>
             </section>
           </div>
@@ -1330,11 +1433,12 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       {managerOpen && (
         <HostManager
           hosts={hosts} groups={moveGroups} lastConnected={lastConnected}
-          disabled={!ready || groupBusy} connecting={connecting.size > 0}
+          disabled={!ready || groupBusy} connecting={false}
           notify={notify}
           onClose={() => setManagerOpen(false)}
           onConnect={async targets => {
-            for (const host of targets) if (!(await connectHost(host))) return false;
+            if(!native){if(targets[0])await connectHost(targets[0]);return false;}
+            for(const host of targets)void connectHost(host);
             setManagerOpen(false);
             return true;
           }}
@@ -1390,12 +1494,14 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
           onClose={() => {
             setHostDialog(undefined);
             setNewHostGroup(undefined);
+            attemptEdit.current=false;
             void reloadHosts();
           }}
           onSaved={() => {
             setHostDialog(undefined);
             setNewHostGroup(undefined);
-            setManagerOpen(true);
+            if(!attemptEdit.current)setManagerOpen(true);
+            attemptEdit.current=false;
             void reloadHosts();
             notify(tr("连接已保存。"), "success");
           }}
@@ -1418,7 +1524,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
           info={trust.info}
           onClose={() => {
             trust.resolve(false);
-            setTrust(null);
+            setTrust(current=>current===trust?null:current);
           }}
           onTrust={async () => {
             await api("ssh_trust", {
@@ -1428,14 +1534,14 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
               replace: trust.info.changed,
             });
             trust.resolve(true);
-            setTrust(null);
+            setTrust(current=>current===trust?null:current);
           }}
         />
       )}
       {vaultPrompt && (
         <VaultDialog
-          onClose={() => { vaultPrompt.resolve(false); setVaultPrompt(null); }}
-          onReady={() => { vaultPrompt.resolve(true); setVaultPrompt(null); }}
+          onClose={() => { vaultPrompt.resolve(false); setVaultPrompt(current=>current===vaultPrompt?null:current); }}
+          onReady={() => { vaultPrompt.resolve(true); setVaultPrompt(current=>current===vaultPrompt?null:current); }}
         />
       )}
       {secretPrompt && (
@@ -1443,7 +1549,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
           prompt={secretPrompt}
           onDone={(secret) => {
             secretPrompt.resolve(secret);
-            setSecretPrompt(null);
+            setSecretPrompt(current=>current===secretPrompt?null:current);
           }}
         />
       )}
@@ -1459,7 +1565,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
             } catch (e) {
               notify(errorText(e), "error");
             }
-            setAuthRequests((r) => r.slice(1));
+            setAuthRequests((r) => r.filter(request=>request.requestId!==authRequests[0].requestId));
           }}
         />
       )}
@@ -1481,7 +1587,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
                 disabled={connecting.size > 0}
                 onClick={async () => {
                   setPalette(false);
-                  for (const h of remembered) if (!(await connectHost(h))) break;
+                  for (const h of remembered) void connectHost(h);
                   restoreRef.current = [];
                 }}
               >

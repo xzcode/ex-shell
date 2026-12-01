@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { TerminalSquare, X } from "lucide-react";
+import { LoaderCircle, TerminalSquare, X } from "lucide-react";
 import { tr } from "./i18n";
 import type { Session } from "./types";
 import { TAB_DRAG_THRESHOLD, tabDropTarget } from "./workspaceTabs";
@@ -8,7 +8,7 @@ import { TAB_DRAG_THRESHOLD, tabDropTarget } from "./workspaceTabs";
 type Drag = { id: string; name: string; pointerId: number; startX: number; startY: number; x: number; y: number; moved: boolean; node: HTMLElement };
 type Preview = ReturnType<typeof tabDropTarget> & { id: string; name: string; x: number; y: number; top: number; height: number };
 
-export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReorder, onDetach, onMove, windows = [] }: {
+export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReorder, onDetach, onMove, windows = [], pendingIds }: {
   sessions: readonly Session[];
   activeId: string | null;
   onSelect: (id: string) => void;
@@ -17,6 +17,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
   onDetach?: (id: string, point: {x:number;y:number}) => void;
   onMove?: (id: string, target: string) => void;
   windows?: {id:string;title:string}[];
+  pendingIds?: ReadonlySet<string>;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const candidate = useRef<Drag | null>(null);
@@ -135,7 +136,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
     };
   }, []);
   function start(event: ReactPointerEvent<HTMLDivElement>, session: Session) {
-    if (!event.isPrimary || event.button !== 0 || candidate.current
+    if (pendingIds?.has(session.id) || !event.isPrimary || event.button !== 0 || candidate.current
       || (event.target instanceof Element && event.target.closest("button"))) return;
     const { clientX: x, clientY: y, pointerId, currentTarget: node } = event;
     candidate.current = { id: session.id, name: session.name, pointerId, startX: x, startY: y, x, y, moved: false, node };
@@ -153,10 +154,11 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
       sessions.map((session, index) => <div key={session.id} data-session-tab-id={session.id}
         className={"session-tab" + (session.id === activeId ? " selected" : "") + (preview?.id === session.id ? " dragging" : "")}
         tabIndex={0} onPointerDown={event => start(event, session)} onClick={() => onSelect(session.id)}
-        onContextMenu={event => { if (onMove) { event.preventDefault(); setMenu({id:session.id,x:event.clientX,y:event.clientY}); } }}
+        onContextMenu={event => { if (onMove && !pendingIds?.has(session.id)) { event.preventDefault(); setMenu({id:session.id,x:event.clientX,y:event.clientY}); } }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(session.id); }
+          if (pendingIds?.has(session.id))return;
           if (event.altKey && event.shiftKey && event.key === "ArrowLeft" && index > 0) {
             event.preventDefault(); onReorder(session.id, sessions[index - 1].id);
           }
@@ -164,7 +166,8 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
             event.preventDefault(); onReorder(session.id, sessions[index + 2]?.id ?? null);
           }
         }}>
-        <span className={"status-dot " + session.status} /><span>{session.name}</span>
+        {pendingIds?.has(session.id)&&session.status!=="failed"?<LoaderCircle className="spin pending-tab-icon" size={12}/>:<span className={"status-dot " + session.status} />}<span>{session.name}</span>
+        {pendingIds?.has(session.id)&&<small className="pending-tab-label">{tr(session.status==="failed"?"连接失败":session.status==="reconnecting"?"重连中":"连接中")}</small>}
         {session.local && <small>{tr("本地")}</small>}
         <button aria-label={tr("关闭 {0}", session.name)} onClick={event => { event.stopPropagation(); onClose(session); }}><X size={12}/></button>
       </div>)}

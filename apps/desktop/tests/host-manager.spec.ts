@@ -252,7 +252,12 @@ test("manager opens independent sessions from one saved host and keeps the works
   await page.evaluate(() => (window as any).__managerFixture.fail());
   await open();
   await row.dblclick();
-  await expect(dialog).toBeVisible();
-  await expect(page.locator(".toast").filter({ hasText: "Fixture connection refused" })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".connection-status-card")).toContainText("Fixture connection refused");
+  await expect(page.locator(".session-tab")).toHaveCount(2);
+  await page.locator("[data-action=retry-connection]").click();
+  await expect(page.locator(".connection-status-card")).toContainText("Fixture connection refused");
+  await expect(page.locator(".session-tab")).toHaveCount(2);
+  await page.locator("[data-action=cancel-connection]").click();
   await expect(page.locator(".session-tab")).toHaveCount(1);
 });

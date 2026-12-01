@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { Channel } from "@tauri-apps/api/core";
 import { ArrowDownUp, ArrowLeftToLine, Code2, Columns2, Container, Folder, Maximize2, Network, PanelBottom, PanelLeft, Plus, Rows2, X } from "lucide-react";
 import { tr, useLocale } from "./i18n";
@@ -34,12 +34,13 @@ const tools = [
   { id: "docker", name: "Docker", icon: Container },
 ];
 
-export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onNew, onMove, onSplit, notify, connecting }: {
+export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onNew, onMove, onSplit, notify, connecting, pendingTabs=[], pendingId, welcome, connectionPanel }: {
   snapshot: NativeWindowSnapshot; windowId: string;
   onSelect: (id: string) => void; onClose: (session: Session) => void; onNew: () => void;
   onMove: (id: string, target: string | null, before: string | null, dropPoint?: {x:number;y:number}) => void;
   onSplit: (split: Workspace["split"]) => void;
   notify: Notify; connecting: number;
+  pendingTabs?:Session[]; pendingId?:string|null; welcome?:ReactNode; connectionPanel?:ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -65,7 +66,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
         area: area(content.current), strip: area(strip.closest(".session-bar") ?? strip),
         tabs: Array.from(strip.querySelectorAll<HTMLElement>("[data-session-tab-id]"))
           .map(el => ({id: el.dataset.sessionTabId!, area: area(el)})),
-        blocked: !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay, .palette"),
+        blocked: root.current.classList.contains("pending-connection-selected") || !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay, .palette"),
       };
       const signature = JSON.stringify({layout, scale: window.devicePixelRatio});
       if (signature === last) return;
@@ -109,28 +110,27 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
       window.removeEventListener("scroll", schedule, true);
     };
   }, []);
-  return <div ref={root} className="native-workbench-shell">
+  return <div ref={root} className={"native-workbench-shell"+(pendingId?" pending-connection-selected":"")}>
     <div className="session-bar">
-      <SessionTabStrip sessions={snapshot.sessions} activeId={snapshot.activeId}
+      <SessionTabStrip sessions={[...snapshot.sessions,...pendingTabs]} activeId={pendingId||snapshot.activeId} pendingIds={new Set(pendingTabs.map(tab=>tab.id))}
         onSelect={onSelect} onClose={onClose} onReorder={(id,before) => onMove(id, windowId, before)}
         onDetach={(id,point) => onMove(id, null, null, point)} onMove={(id,target) => onMove(id,target,null)}
         windows={snapshot.windows.filter(w => w.id !== windowId)}/>
       {windowId !== "main" && snapshot.windows.some(w => w.id === "main") && <button
         className="button secondary small" data-action="dock-main" title={tr("合并当前标签到主窗口")}
-        disabled={!snapshot.activeId || connecting > 0}
+        disabled={!!pendingId || !snapshot.activeId || connecting > 0}
         onClick={() => { if (snapshot.activeId) onMove(snapshot.activeId, "main", null); }}>
         <ArrowLeftToLine size={14}/>{tr("合并回主窗口")}
       </button>}
       <IconButton title={tr("新建会话")} onClick={onNew}><Plus size={16}/></IconButton>
       <span className="toolbar-separator"/>
-      <IconButton title={tr("左右分屏")} active={snapshot.split==="horizontal"} disabled={snapshot.sessions.length<2}
+      <IconButton title={tr("左右分屏")} active={snapshot.split==="horizontal"} disabled={!!pendingId||snapshot.sessions.length<2}
         onClick={() => onSplit(snapshot.split==="horizontal"?"none":"horizontal")}><Columns2 size={15}/></IconButton>
-      <IconButton title={tr("上下分屏")} active={snapshot.split==="vertical"} disabled={snapshot.sessions.length<2}
+      <IconButton title={tr("上下分屏")} active={snapshot.split==="vertical"} disabled={!!pendingId||snapshot.sessions.length<2}
         onClick={() => onSplit(snapshot.split==="vertical"?"none":"vertical")}><Rows2 size={15}/></IconButton>
     </div>
     <div ref={content} className="native-workspace-viewport">
-      {!snapshot.sessions.length && <div className="workspace-idle"><span>Shell EX</span></div>}
-      {connecting > 0 && <div className="connecting-overlay"><Busy/></div>}
+      {pendingId?connectionPanel:!snapshot.sessions.length?welcome:null}
     </div>
   </div>;
 }

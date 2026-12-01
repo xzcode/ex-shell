@@ -1181,6 +1181,7 @@ pub async fn workspace_native_register(
     state: State<'_, AppState>,
     mut session: SessionInfo,
     replaces_session_id: Option<String>,
+    activate: Option<bool>,
 ) -> Result<WindowSnapshot> {
     let coordinator = &state.workbenches;
     let _gate = coordinator.gate.lock().await;
@@ -1249,9 +1250,11 @@ pub async fn workspace_native_register(
             .get_mut(&label)
             .ok_or_else(|| failure("Window closed during registration"))?;
         group.insert(id.clone(), replaces_session_id.as_deref())?;
-        let select = replaces_session_id
-            .as_ref()
-            .map_or(true, |old| active.as_ref() == Some(old));
+        let select = activate.unwrap_or_else(|| {
+            replaces_session_id
+                .as_ref()
+                .map_or(true, |old| active.as_ref() == Some(old))
+        });
         if select && !protected {
             group.set_active(id);
         }

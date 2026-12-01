@@ -864,5 +864,22 @@ export const en: Readonly<Record<string, string>> = {
   "远程会话断开时，编辑内容仍保留在窗口中；重新打开文件需要新的连接。": "Drafts remain in this window if their remote session disconnects. Reopen the file using a new connection.",
   "退出将关闭所有窗口、终端和隧道，并放弃未保存的编辑、取消传输。": "Exiting closes all windows, terminals and tunnels, discards unsaved edits and cancels transfers.",
   "搜索": "Search",
-  "文本编辑器": "Text editor"
+  "文本编辑器": "Text editor",
+  "统一管理服务器、终端、文件与监控的 SSH 工作台": "Your SSH workspace for servers, terminals, files and monitoring.",
+  "连接管理器": "Open connection manager",
+  "本地工作台 · 无需注册账号": "Local workspace · No account required",
+  "等待连接任务开始…": "Waiting for the connection task…",
+  "正在验证服务器身份…": "Verifying server identity…",
+  "等待确认服务器指纹…": "Waiting for host fingerprint confirmation…",
+  "等待解锁本地密码库…": "Waiting for the local credential vault to unlock…",
+  "等待输入认证信息…": "Waiting for credentials…",
+  "等待服务器认证响应…": "Waiting for server authentication…",
+  "正在建立 SSH 会话…": "Establishing SSH session…",
+  "正在连接到 {0}": "Connecting to {0}",
+  "正在重新连接 {0}": "Reconnecting to {0}",
+  "无法建立连接，请检查服务器地址、网络或认证信息。": "Unable to connect. Check the server address, network or authentication.",
+  "连接已取消或未完成。": "The connection was cancelled or did not complete.",
+  "连接配置不存在，请重新创建连接。": "Connection configuration no longer exists. Create a new connection.",
+  "连接已取消，但新会话未能关闭：{0}。请关闭此会话重试。": "Connection cancelled, but the new session could not be closed: {0}. Close that session and retry.",
+  "关闭 Tab": "Close tab"
 };

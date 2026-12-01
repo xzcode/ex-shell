@@ -3464,3 +3464,36 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 
 /* Keep failed background documents visible without replacing their dirty indicator. */
 .editor-window-error-marker { color: #e58a42; font-weight: 700; flex: 0 0 auto; }
+
+/* Welcome and pending-connection states, using the existing seven theme palettes. */
+.workspace-idle.welcome-screen { pointer-events:auto; overflow:auto; align-items:safe center; justify-content:safe center; padding:24px; box-sizing:border-box; }
+.welcome-content { width:min(100%,620px); text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px; margin:auto; }
+.workspace-idle .welcome-logo { width:96px; max-width:100%; max-height:none; opacity:1; filter:none; height:96px; object-fit:contain; }
+.welcome-content h1 { font-size:28px; letter-spacing:-.6px; color:var(--text); font-weight:700; margin:0; }
+.welcome-description { margin:0; color:var(--secondary); font-size:13px; line-height:1.6; }
+.welcome-manage { min-width:210px; min-height:38px; margin-top:6px; justify-content:center; }
+.welcome-actions,.connection-state-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; }
+.welcome-features { width:100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:10px; }
+.welcome-features>div { border:1px solid var(--border); background:var(--surface-card); border-radius:6px; display:flex; flex-direction:column; gap:6px; padding:15px; text-align:left; min-width:0; }
+.welcome-features svg { color:var(--accent); }
+.welcome-features strong { font-size:13px; }
+.welcome-features small,.welcome-footnote { font-size:11px; color:var(--muted); }
+.welcome-recent { width:100%; text-align:left; border-top:1px solid var(--border-soft); padding-top:12px; }
+.welcome-recent h2 { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:var(--secondary); margin:0 0 9px; }
+.welcome-recent>div { display:flex; flex-wrap:wrap; gap:6px; }
+.welcome-recent button { max-width:185px; }
+.welcome-recent button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.welcome-footnote { margin-top:5px; }
+.connection-status-screen { position:absolute; inset:0; display:flex; align-items:safe center; justify-content:safe center; overflow:auto; padding:24px; background:var(--terminal); z-index:2; }
+.connection-status-card { width:min(100%,480px); padding:26px; margin:auto; border:1px solid var(--border); border-radius:8px; background:var(--surface-card); color:var(--text); text-align:center; }
+.connection-state-icon { color:var(--accent); display:flex; justify-content:center; margin-bottom:14px; }
+.connection-failed .connection-state-icon { color:var(--red); }
+.connection-status-card h2 { font-size:20px; margin:0 0 15px; overflow-wrap:anywhere; }
+.connection-status-card dl { display:grid; gap:7px; width:min(100%,320px); margin:0 auto 14px; font-size:12px; text-align:left; }
+.connection-status-card dl>div { display:grid; grid-template-columns:100px minmax(0,1fr); gap:12px; }
+.connection-status-card dt { color:var(--muted); }.connection-status-card dd { margin:0; overflow-wrap:anywhere; color:var(--text); }
+.connection-status-card p { color:var(--secondary); font-size:12px; line-height:1.6; }
+.connection-error-detail { padding:9px; background:var(--terminal); border:1px solid var(--border); border-left:3px solid var(--red); text-align:left; font:12px/1.5 monospace; overflow-wrap:anywhere; user-select:text; max-height:110px; overflow:auto; margin-bottom:15px; }
+.connection-state-actions { margin-top:15px; }
+.pending-tab-label { font-size:10px; color:var(--muted); flex-shrink:0; }.pending-tab-icon { color:var(--accent); flex-shrink:0; }
+@media(max-height:620px){ .welcome-content { gap:7px; }.workspace-idle .welcome-logo { width:65px;height:65px; }.welcome-features>div { padding:9px; }.welcome-features {margin-top:3px;} }

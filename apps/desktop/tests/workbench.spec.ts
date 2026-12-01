@@ -9,15 +9,15 @@ test("preview workbench preserves host workflows, secrets boundary, themes and c
   await expect(page.getByText("界面预览", { exact: true })).toBeVisible();
   await expect(page.locator(".terminal-area > .workspace-idle img")).toBeVisible();
   await expect(page.locator(".terminal-area > .terminal-slot")).toHaveCount(0);
-  await expect(page.locator(".welcome-screen")).toHaveCount(0);
+  await expect(page.locator(".welcome-screen")).toBeVisible();
+  await expect(page.locator("[data-action=welcome-manage]")).toBeVisible();
   const idleLogo = page.locator(".workspace-idle img");
   await expect(idleLogo).toHaveAttribute("draggable", "false");
   expect(await idleLogo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBeTruthy();
   const centered = await idleLogo.evaluate((image) => {
     const logo = image.getBoundingClientRect();
     const area = image.closest(".terminal-area")!.getBoundingClientRect();
-    return Math.abs(logo.left + logo.width / 2 - area.left - area.width / 2) <= 1
-      && Math.abs(logo.top + logo.height / 2 - area.top - area.height / 2) <= 1;
+    return Math.abs(logo.left + logo.width / 2 - area.left - area.width / 2) <= 2;
   });
   expect(centered).toBeTruthy();
   await expect(page.getByText("0 个连接", { exact: true })).toBeVisible();

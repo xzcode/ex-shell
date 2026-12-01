@@ -259,13 +259,22 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
         Ok((r.groups[&target].active.as_ref() == Some(&b)).then_some(()))
     })
     .await?;
-    dom(&shell, "!!document.querySelector('[data-action=dock-main]:not(:disabled)')").await?;
+    dom(
+        &shell,
+        "!!document.querySelector('[data-action=dock-main]:not(:disabled)')",
+    )
+    .await?;
     // The shell snapshot is asynchronous; wait for its selected tab as well.
-    dom(&shell, &format!(
-        "document.querySelector('.session-tab.selected')?.dataset.sessionTabId==={}",
-        serde_json::to_string(&b).unwrap()
-    )).await?;
-    shell.eval("document.querySelector('[data-action=dock-main]:not(:disabled)')?.click()")
+    dom(
+        &shell,
+        &format!(
+            "document.querySelector('.session-tab.selected')?.dataset.sessionTabId==={}",
+            serde_json::to_string(&b).unwrap()
+        ),
+    )
+    .await?;
+    shell
+        .eval("document.querySelector('[data-action=dock-main]:not(:disabled)')?.click()")
         .map_err(|e| e.to_string())?;
     until("dock tab back into main", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
