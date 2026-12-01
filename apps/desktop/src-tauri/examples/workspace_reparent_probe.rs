@@ -194,7 +194,6 @@ fn main() {
     // are copied into frontendDist before compiling this example.
     let mut context = tauri::generate_context!();
     context.config_mut().app.windows.clear();
-    context.config_mut().app.with_global_tauri = true;
     context.config_mut().identifier = "com.xzcode.shell-ex.workspace-probe".into();
     tauri::Builder::default()
         .manage(ProbeState::default())
