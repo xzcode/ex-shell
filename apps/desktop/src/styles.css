@@ -3461,3 +3461,6 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .editor-window-notice { padding:5px 10px; color:var(--muted); font-size:11px; }
 .editor-window-dirty { color:var(--amber); font-size:10px; }
 .editor-window .monaco-editor { -webkit-user-select:text; user-select:text; }
+
+/* Keep failed background documents visible without replacing their dirty indicator. */
+.editor-window-error-marker { color: #e58a42; font-weight: 700; flex: 0 0 auto; }

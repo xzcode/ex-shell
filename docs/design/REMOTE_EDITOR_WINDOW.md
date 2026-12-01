@@ -12,3 +12,7 @@ Reference: the supplied FinalShell screenshot shows a separate editor window, fi
 ## Acceptance
 
 The previous multi-workbench baseline 40501c6 passed native local-terminal lifecycle on all three platforms, real remote SSH SFTP/monitor and physical X11 drag/dock on Linux, and all 28 browser tests. The editor branch adds independent document registry and command-scope tests, a browser renderer fixture covering two same-name documents on different sessions, conflict retention, save copy and close confirmation, and an actual Linux native editor open/duplicate-open/keyboard/save/close check against the isolated SSH fixture. Run the integration workflow for the editor branch before release. No real user server or saved credential is used.
+
+### Batch-save and close protection
+
+Save all snapshots the currently dirty document IDs and serializes the batch. Duplicate save shortcuts, reloads, close requests and editor modifications cannot interrupt it. The result reports the successful and failed file counts; failed documents retain their drafts and show a separate error indicator even when inactive. Native close during a batch is rejected visibly, and can be retried after completion. Closing a confirmed document also removes its cached cursor position. The existing Playwright editor fixture now covers delayed saves, repeated shortcuts, native close during a batch and partial save failures. This change does not add automatic directory reloads or grant the standalone editor elevated privileges.

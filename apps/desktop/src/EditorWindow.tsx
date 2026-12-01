@@ -29,6 +29,9 @@ export default function EditorWindow() {
   const [positions,setPositions]=useState<Record<string,{line:number;column:number}>>({});
   const [copy,setCopy]=useState<{id:string;path:string}|null>(null);
   const closeLock=useRef(false);
+  const batchLock=useRef(false);
+  const [batchSaving,setBatchSaving]=useState(false);
+  const [closing,setClosing]=useState(false);
   const lastClose=useRef(0);
   const latest=useRef(snapshot);
 
@@ -56,6 +59,11 @@ export default function EditorWindow() {
       const values={...draftsRef.current};
       for(const id of removed){delete values[id];editors.current.delete(id);}
       draftsRef.current=values;setDrafts(values);
+      setPositions(old=>{
+        const remaining={...old};
+        for(const id of removed)delete remaining[id];
+        return remaining;
+      });
     }
     latest.current=next;
     setSnapshot(next);
@@ -75,7 +83,11 @@ export default function EditorWindow() {
 
   async function closeDocuments(ids:string[]){
     if(!ids.length||closeLock.current) return;
+    if(batchLock.current){
+      setNotice(tr("文件正在处理，请完成后再关闭。"));return;
+    }
     closeLock.current=true;
+    setClosing(true);
     try {
       if(ids.some(id=>draftsRef.current[id]?.busy)){
         setNotice(tr("文件正在处理，请完成后再关闭。"));return;
@@ -87,7 +99,7 @@ export default function EditorWindow() {
       await api("editor_window_close",{documentIds:ids});
       setCopy(current=>current&&ids.includes(current.id)?null:current);
       await refresh();
-    }catch(e){setError(errorText(e));}finally{closeLock.current=false;}
+    }catch(e){setError(errorText(e));}finally{closeLock.current=false;setClosing(false);}
   }
   const closeRef=useRef(closeDocuments);closeRef.current=closeDocuments;
   useEffect(()=>{
@@ -116,24 +128,40 @@ export default function EditorWindow() {
   async function select(id:string){
     try{await api("editor_window_select",{documentId:id});await refresh();}catch(e){setError(errorText(e));}
   }
-  async function save(id:string){
+  async function save(id:string,fromBatch=false):Promise<boolean>{
     const value=draftsRef.current[id];
-    if(!value?.file||value.busy||!dirty(value))return;
+    if(closeLock.current||(!fromBatch&&batchLock.current)||!value?.file||value.busy||!dirty(value))return false;
     update(id,d=>({...d,busy:true,error:""}));
     try{
       const next=await api<RemoteFile>("editor_window_save",{documentId:id,text:value.text,expectedVersion:value.file.version});
       update(id,d=>({...d,file:next,text:d.text===value.text?next.text:d.text,busy:false,error:""}));
-      setNotice(tr("文件已安全保存。"));
-    }catch(e){update(id,d=>({...d,busy:false,error:errorText(e)}));}
+      if(!fromBatch)setNotice(tr("文件已安全保存。"));
+      return true;
+    }catch(e){
+      update(id,d=>({...d,busy:false,error:errorText(e)}));
+      if(!fromBatch)setNotice(tr("保存失败，未保存的修改已保留。"));
+      return false;
+    }
   }
   async function saveAll(){
-    for(const doc of latest.current.documents) if(dirty(draftsRef.current[doc.id])) await save(doc.id);
+    if(batchLock.current||closeLock.current||latest.current.documents.some(doc=>draftsRef.current[doc.id]?.busy))return;
+    const ids=latest.current.documents.filter(doc=>dirty(draftsRef.current[doc.id])).map(doc=>doc.id);
+    if(!ids.length)return;
+    batchLock.current=true;setBatchSaving(true);
+    setNotice(tr("正在保存全部文件…"));
+    let saved=0;
+    try{
+      for(const id of ids)if(await save(id,true))saved++;
+      setNotice(tr("批量保存：成功 {0}，失败 {1}。",saved,ids.length-saved));
+    }finally{batchLock.current=false;setBatchSaving(false);}
   }
   async function reload(id:string){
-    if(!dirty(draftsRef.current[id])||await confirmAction(tr("将放弃本地修改，重新读取远程文件。"),tr("重新载入")))await load(id);
+    if(closeLock.current||batchLock.current||draftsRef.current[id]?.busy)return;
+    if(dirty(draftsRef.current[id])&&!(await confirmAction(tr("将放弃本地修改，重新读取远程文件。"),tr("重新载入"))))return;
+    if(!closeLock.current&&!batchLock.current&&known.current.has(id))await load(id);
   }
   async function saveCopy(){
-    if(!copy)return;
+    if(!copy||batchLock.current||closeLock.current)return;
     const {id,path}=copy,value=draftsRef.current[id];
     if(!value?.file||value.busy||!path.trim())return;
     update(id,d=>({...d,busy:true,error:""}));
@@ -152,6 +180,7 @@ export default function EditorWindow() {
     const key=event.key.toLowerCase();
     if(key==="s"){
       event.preventDefault();event.stopPropagation();
+      if(batchLock.current||closeLock.current)return;
       if(event.shiftKey)void saveAll();else if(active)void save(active.id);
     }else if(key==="f"&&active){
       event.preventDefault();event.stopPropagation();action("actions.find");
@@ -163,15 +192,16 @@ export default function EditorWindow() {
     return()=>document.removeEventListener("keydown",handler,true);
   },[]);
   const currentPos=active?positions[active.id]:undefined;
+  const operationLocked=batchSaving||closing;
 
   return <div className="editor-window">
     <header className="editor-window-menu">
       <div className="editor-menu-group">
         <span className="editor-menu-label">{tr("文件")}</span>
-        <button className="button primary small" disabled={!active||!dirty(draft)||!!draft?.busy} onClick={()=>active&&void save(active.id)}><Save size={14}/>{tr("保存")}</button>
-        <button className="button secondary small" disabled={!anyDirty||anyBusy} onClick={()=>void saveAll()}><SaveAll size={14}/>{tr("保存全部")}</button>
-        <button className="button secondary small" disabled={!active||!draft?.file||draft.busy} onClick={()=>active&&setCopy({id:active.id,path:active.path+".copy"})}><Copy size={14}/>{tr("另存副本")}</button>
-        <button className="button secondary small" disabled={!active||!!draft?.busy} onClick={()=>active&&void reload(active.id)}><RefreshCw size={14}/>{tr("重新载入")}</button>
+        <button className="button primary small" disabled={operationLocked||!active||!dirty(draft)||!!draft?.busy} onClick={()=>active&&void save(active.id)}><Save size={14}/>{tr("保存")}</button>
+        <button className="button secondary small" disabled={operationLocked||!anyDirty||anyBusy} onClick={()=>void saveAll()}><SaveAll size={14}/>{tr("保存全部")}</button>
+        <button className="button secondary small" disabled={operationLocked||!active||!draft?.file||draft.busy} onClick={()=>active&&setCopy({id:active.id,path:active.path+".copy"})}><Copy size={14}/>{tr("另存副本")}</button>
+        <button className="button secondary small" disabled={operationLocked||!active||!!draft?.busy} onClick={()=>active&&void reload(active.id)}><RefreshCw size={14}/>{tr("重新载入")}</button>
       </div>
       <span className="toolbar-separator"/>
       <div className="editor-menu-group">
@@ -181,16 +211,17 @@ export default function EditorWindow() {
         <button className={"button secondary small"+(wrap?" active":"")} aria-pressed={wrap} onClick={()=>setWrap(v=>!v)}><WrapText size={14}/>{tr("自动换行")}</button>
       </div>
       <span className="flex-spacer"/>
-      <button className="button subtle small" disabled={!snapshot.documents.length||anyBusy} onClick={()=>void closeDocuments(snapshot.documents.map(d=>d.id))}>{tr("关闭全部")}</button>
+      <button className="button subtle small" disabled={operationLocked||!snapshot.documents.length||anyBusy} onClick={()=>void closeDocuments(snapshot.documents.map(d=>d.id))}>{tr("关闭全部")}</button>
     </header>
     <div className="editor-window-tabs" role="tablist">
       {snapshot.documents.map(doc=><div key={doc.id} data-document-id={doc.id} title={doc.hostName+" · "+doc.path}
         className={"session-tab"+(active?.id===doc.id?" selected":"")} role="tab" aria-selected={active?.id===doc.id}
         tabIndex={0} onClick={()=>void select(doc.id)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==="Enter"||e.key===" ")){e.preventDefault();void select(doc.id);}}}>
         {dirty(drafts[doc.id])&&<span className="editor-window-dirty" title={tr("尚未保存")}>●</span>}
+        {drafts[doc.id]?.error&&<span className="editor-window-error-marker" role="img" aria-label={tr("文件操作失败")} title={drafts[doc.id].error}>!</span>}
         <span className="editor-window-tab-name">{filename(doc.path)}</span>
         <small className="editor-window-tab-host">{doc.hostName}</small>
-        <button title={tr("关闭 {0}",filename(doc.path))} aria-label={tr("关闭 {0}",filename(doc.path))} onClick={e=>{e.stopPropagation();void closeDocuments([doc.id]);}}><X size={13}/></button>
+        <button title={tr("关闭 {0}",filename(doc.path))} aria-label={tr("关闭 {0}",filename(doc.path))} disabled={operationLocked||!!drafts[doc.id]?.busy} onClick={e=>{e.stopPropagation();void closeDocuments([doc.id]);}}><X size={13}/></button>
       </div>)}
     </div>
     <div className="editor-window-path" title={active?.path}>{active?active.hostName+"  ·  "+active.path:tr("远程文本编辑器")}</div>
@@ -208,15 +239,15 @@ export default function EditorWindow() {
                 editors.current.set(doc.id,editor);
                 editor.onDidChangeCursorPosition(event=>setPositions(old=>({...old,[doc.id]:{line:event.position.lineNumber,column:event.position.column}})));
               }}
-              onChange={text=>{if(known.current.has(doc.id)&&!draftsRef.current[doc.id]?.busy)update(doc.id,d=>({...d,text:text??""}));}}
-              options={{fontSize:14,minimap:{enabled:false},padding:{top:8},lineNumbers:"on",scrollBeyondLastLine:false,automaticLayout:true,wordWrap:wrap?"on":"off",tabSize:2,readOnly:value.busy,renderWhitespace:"selection"}}
+              onChange={text=>{if(known.current.has(doc.id)&&!batchLock.current&&!closeLock.current&&!draftsRef.current[doc.id]?.busy)update(doc.id,d=>({...d,text:text??""}));}}
+              options={{fontSize:14,minimap:{enabled:false},padding:{top:8},lineNumbers:"on",scrollBeyondLastLine:false,automaticLayout:true,wordWrap:wrap?"on":"off",tabSize:2,readOnly:value.busy||operationLocked,renderWhitespace:"selection"}}
             />
           </div>:value.error?<Empty icon={<FileCode2 size={24}/>} title={tr("无法读取文件")} text={tr("请检查文件大小、类型和访问权限。")}/>:<div className="empty"><Busy text={tr("读取远程文件…")}/></div>}
         </section>;
       })}
     </div>
     <footer className="editor-window-status">
-      <span>{notice|| (dirty(draft)?tr("尚未保存"):active?tr("· 冲突检测已启用"):"Shell EX")}</span>
+      <span role="status">{notice||(active?tr("· 冲突检测已启用"):"Shell EX")}{dirty(draft)?" · "+tr("尚未保存"):""}</span>
       <span>{currentPos?tr("行 {0}，列 {1}",currentPos.line,currentPos.column):""}　UTF-8　{draft?.file?bytes(draft.file.size):""}</span>
     </footer>
     {copy&&<Modal title={tr("另存远程副本")} subtitle={tr("仅写入不存在的新路径，已有文件不会被覆盖。")} onClose={()=>{if(!drafts[copy.id]?.busy)setCopy(null);}}
