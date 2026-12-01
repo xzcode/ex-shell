@@ -266,9 +266,9 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       throw e;
     }
   }
-  async function moveNativeSession(id: string, target: string | null, before: string | null) {
+  async function moveNativeSession(id: string, target: string | null, before: string | null, dropPoint?: {x:number;y:number}) {
     try {
-      await api("workspace_native_move",{sessionId:id,target,before});
+      await api("workspace_native_move",{sessionId:id,target,before,dropPoint:dropPoint ?? null});
       // Empty secondary windows are retired by the coordinator.
       const next = await api<NativeWindowSnapshot>("workspace_native_snapshot");
       applyNativeSnapshot(next);
@@ -1035,7 +1035,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       </header>
       {nativeWorkspaceMode ? <NativeShellViewport snapshot={nativeSnapshot} windowId={windowId}
         onSelect={id => void selectSession(id)} onClose={session => void closeSession(session)}
-        onNew={() => setManagerOpen(true)} onMove={(id,target,before) => void moveNativeSession(id,target,before)}
+        onNew={() => setManagerOpen(true)} onMove={(id,target,before,dropPoint) => void moveNativeSession(id,target,before,dropPoint)}
         onSplit={split => void api<NativeWindowSnapshot>("workspace_native_split",{split}).then(applyNativeSnapshot).catch(e => notify(errorText(e),"error"))}
         notify={notify} connecting={connecting.size}/> : <div className="workspace-shell" ref={mainArea}>
         {panelSessions.map(s => (

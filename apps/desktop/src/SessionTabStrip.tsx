@@ -14,7 +14,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
   onSelect: (id: string) => void;
   onClose: (session: Session) => void;
   onReorder: (id: string, before: string | null) => void;
-  onDetach?: (id: string) => void;
+  onDetach?: (id: string, point: {x:number;y:number}) => void;
   onMove?: (id: string, target: string) => void;
   windows?: {id:string;title:string}[];
 }) {
@@ -58,7 +58,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
         suppressClick.current = true;
         const target = commit ? measure(drag) : null;
         if (target && !target.outside) reorder.current(drag.id, target.before);
-        else if (target?.outside) detach.current?.(drag.id);
+        else if (target?.outside) detach.current?.(drag.id, {x:drag.x,y:drag.y});
       }
       try { if (drag.node.hasPointerCapture(drag.pointerId)) drag.node.releasePointerCapture(drag.pointerId); } catch { /* Node may have closed. */ }
       setPreview(null);

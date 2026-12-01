@@ -37,7 +37,7 @@ const tools = [
 export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onNew, onMove, onSplit, notify, connecting }: {
   snapshot: NativeWindowSnapshot; windowId: string;
   onSelect: (id: string) => void; onClose: (session: Session) => void; onNew: () => void;
-  onMove: (id: string, target: string | null, before: string | null) => void;
+  onMove: (id: string, target: string | null, before: string | null, dropPoint?: {x:number;y:number}) => void;
   onSplit: (split: Workspace["split"]) => void;
   notify: Notify; connecting: number;
 }) {
@@ -104,7 +104,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
     <div className="session-bar">
       <SessionTabStrip sessions={snapshot.sessions} activeId={snapshot.activeId}
         onSelect={onSelect} onClose={onClose} onReorder={(id,before) => onMove(id, windowId, before)}
-        onDetach={id => onMove(id, null, null)} onMove={(id,target) => onMove(id,target,null)}
+        onDetach={(id,point) => onMove(id, null, null, point)} onMove={(id,target) => onMove(id,target,null)}
         windows={snapshot.windows.filter(w => w.id !== windowId)}/>
       <IconButton title={tr("新建会话")} onClick={onNew}><Plus size={16}/></IconButton>
       <span className="toolbar-separator"/>

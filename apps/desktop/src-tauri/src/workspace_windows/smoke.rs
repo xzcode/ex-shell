@@ -84,7 +84,11 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
     shell
         .eval("document.querySelector('.manage-hosts-button')?.click()")
         .map_err(|e| e.to_string())?;
-    dom(shell, "!!document.querySelector('[data-action=open-local]:not(:disabled)')").await?;
+    dom(
+        shell,
+        "!!document.querySelector('[data-action=open-local]:not(:disabled)')",
+    )
+    .await?;
     println!("Local terminal action is ready in {}", shell.label());
     shell
         .eval("document.querySelector('[data-action=open-local]:not(:disabled)')?.click()")
@@ -104,9 +108,13 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
         Err(error) => {
             let page = evaluate(shell, "({body:document.body?.innerText?.slice(0,1500),localDisabled:document.querySelector('[data-action=open-local]')?.disabled,toast:document.querySelector('.toast-stack')?.innerText})").await;
             let registry = state.workbenches.lock().map_err(|e| e.to_string())?;
-            let routes: Vec<_> = registry.routes.iter().map(|(id, route)| {
-                (id, &route.window, route.bound, route.failed, route.info.is_some())
-            }).collect();
+            let routes: Vec<_> = registry
+                .routes
+                .iter()
+                .map(|(id, route)| {
+                    (id, &route.window, route.bound, route.failed, route.info.is_some())
+                })
+                .collect();
             return Err(format!(
                 "{error}; shell={}; routes={routes:?}; page={page:?}",
                 shell.label()

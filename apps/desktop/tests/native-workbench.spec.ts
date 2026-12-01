@@ -46,6 +46,14 @@ test("native shell exposes full tab groups, split controls and explicit window t
   await page.locator('[data-window-target="workbench-two"]').click();
   await expect(page.locator("[data-session-tab-id]")).toHaveCount(1);
   await expect.poll(()=>page.evaluate(()=>(window as any).__nativeShellFixture.requests().some((r:any)=>r.command==="workspace_native_move"&&r.args.sessionId==="b"&&r.args.target==="workbench-two"))).toBe(true);
+  const bounds=(await page.locator('[data-session-tab-id="a"]').boundingBox())!;
+  const x=Math.round(bounds.x+bounds.width/2), y=Math.round(bounds.y+bounds.height+85);
+  await page.mouse.move(x,Math.round(bounds.y+bounds.height/2));
+  await page.mouse.down();
+  await page.mouse.move(x,y,{steps:10});
+  await expect(page.locator(".session-tab-drag-preview")).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeShellFixture.requests().find((r:any)=>r.command==="workspace_native_move"&&r.args.sessionId==="a")?.args)).toMatchObject({sessionId:"a",target:null,dropPoint:{x,y}});
 });
 
 test("native session renderer keeps ordinary file state and one terminal subscription across parent moves", async ({ page }) => {
