@@ -61,12 +61,15 @@ test("native session renderer keeps ordinary file state and one terminal subscri
     const session={id:"fixture-remote",hostId:"host",name:"Remote fixture",local:false,status:"connected",connectedAt:1};
     let context:any={session,active:true,visible:true,terminalOnly:false,split:"none",secondaryId:null,monitorDetached:false,windowId:"main",settings:{theme:"gray",monitorInterval:3,fontSize:13,fontFamily:"monospace",scrollback:10000},workspace:{}};
     let callbacks=0,subscriptions=0,files=0;
+    let changed=false;
+    const handlers=new Map<number,(event:any)=>void>();
+    let directoryHandler:number|undefined;
     let releaseHome: (()=>void) | undefined;
     const requests:Array<{command:string;args:any}>=[];
     Object.defineProperty(window,"isTauri",{value:true});
     Object.defineProperty(window,"__TAURI_INTERNALS__",{value:{
       metadata:{currentWindow:{label:"main"},currentWebview:{label:"workspace-view-fixture-remote",windowLabel:"main"}},
-      transformCallback:()=>++callbacks,unregisterCallback:()=>{},
+      transformCallback:(handler:(event:any)=>void)=>{const id=++callbacks;handlers.set(id,handler);return id;},unregisterCallback:(id:number)=>{handlers.delete(id);},
       invoke:async(command:string,args:any={})=>{
         requests.push({command,args});
         switch(command){
@@ -83,16 +86,18 @@ test("native session renderer keeps ordinary file state and one terminal subscri
             const entry={name:"logs",path:"/app/logs",isDir:true,isSymlink:false,size:0,modified:100,permissions:493};
             if(args.path==="/")return [{...entry,name:"app",path:"/app"}];
             if(args.path==="/app")return [entry];
-            return [{...entry,name:"example.log",path:"/app/logs/example.log",isDir:false,size:100}];
+            return [{...entry,name:"example.log",path:"/app/logs/example.log",isDir:false,size:changed?200:100},...(changed?[{...entry,name:"example.copy",path:"/app/logs/example.copy",isDir:false,size:200}]:[])];
           }
           case "monitor_snapshot": return {hostname:"Remote fixture",os:"Linux",kernel:"6.1",cpuCores:4,uptime:120,load:[0.1,0.2,0.3],cpuPercent:12,memoryTotal:8192,memoryUsed:2048,swapTotal:0,swapUsed:0,diskTotal:16384,diskUsed:8192,networkRx:100,networkTx:200,networkInterfaces:[],diskMounts:[],processes:[]};
-          case "plugin:event|listen":return ++callbacks;
+          case "plugin:event|listen":
+            if(args.event==="remote-editor-directory-changed")directoryHandler=args.handler;
+            return ++callbacks;
           case "transfers_list":case "snippets_list":case "tunnels_list":return [];
           default:return null;
         }
       }
     }});
-    Object.defineProperty(window,"__nativeViewFixture",{value:{change:(patch:any)=>{context={...context,...patch};},files:()=>files,subscriptions:()=>subscriptions,requests:()=>requests,homePending:()=>!!releaseHome,releaseHome:()=>{releaseHome?.();releaseHome=undefined;}}});
+    Object.defineProperty(window,"__nativeViewFixture",{value:{change:(patch:any)=>{context={...context,...patch};},files:()=>files,subscriptions:()=>subscriptions,requests:()=>requests,homePending:()=>!!releaseHome,releaseHome:()=>{releaseHome?.();releaseHome=undefined;},directoryReady:()=>directoryHandler!==undefined,editorChange:(sessionId:string,directory:string)=>{changed=true;if(directoryHandler!==undefined)handlers.get(directoryHandler)?.({event:"remote-editor-directory-changed",id:directoryHandler,payload:{sessionId,directory}});}}});
   });
   await page.setViewportSize({width:1500,height:930});
   await page.goto("/");
@@ -136,4 +141,20 @@ test("native session renderer keeps ordinary file state and one terminal subscri
   await page.locator(".file-list tbody tr").filter({hasText:"example.log"}).dblclick();
   await expect.poll(()=>page.evaluate(()=>(window as any).__nativeViewFixture.requests().find((r:any)=>r.command==="editor_window_open")?.args)).toMatchObject({sessionId:"fixture-remote",path:"/app/logs/example.log",hostName:"Remote fixture"});
   await expect(page.locator(".modal-scrim")).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeViewFixture.directoryReady())).toBe(true);
+  const selectedRow=page.locator(".file-list tbody tr").filter({hasText:"example.log"});
+  await selectedRow.click();
+  const beforeChange=await page.evaluate(()=>(window as any).__nativeViewFixture.files());
+  await page.evaluate(()=>{
+    const f=(window as any).__nativeViewFixture;
+    f.editorChange("other-session","/app/logs");
+    f.editorChange("fixture-remote","/another");
+  });
+  expect(await page.evaluate(()=>(window as any).__nativeViewFixture.files())).toBe(beforeChange);
+  await expect(page.locator(".file-list tbody")).not.toContainText("example.copy");
+  await page.evaluate(()=>(window as any).__nativeViewFixture.editorChange("fixture-remote","/app/logs"));
+  await expect(page.locator(".file-list tbody")).toContainText("example.copy");
+  await expect(path).toHaveValue("/app/logs");
+  await expect(page.locator(".terminal-canvas")).toHaveAttribute("data-fixture-mounted","yes");
+  expect(await page.evaluate(()=>(window as any).__nativeViewFixture.files())).toBe(beforeChange+2);
 });

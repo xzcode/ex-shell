@@ -1,5 +1,6 @@
 import { tr, getLocale } from "./i18n";
 import { createPortal } from "react-dom";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   lazy,
   Suspense,
@@ -94,6 +95,7 @@ export function FilePanel({
   const [inputPath, setInputPath] = useState(".");
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
+  const [editorRefresh, setEditorRefresh] = useState<{sessionId: string; directory: string} | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -310,7 +312,7 @@ export function FilePanel({
       if (mounted.current) setSudoBusy(false);
     }
   }
-  const load = useCallback(async () => {
+  const load = useCallback(async (preserveSelection = false) => {
     if (!remote || !mounted.current) return;
     const serial = ++request.current;
     setLoading(true);
@@ -335,7 +337,9 @@ export function FilePanel({
       if (serial !== request.current) return;
       setEntries(list);
       setLoadedPath(path);
-      setSelected(new Set());
+      setSelected(previous => preserveSelection
+        ? new Set(list.filter(entry => previous.has(entry.path)).map(entry => entry.path))
+        : new Set());
     } catch (e) {
       if (serial === request.current) setError(errorText(e));
     } finally {
@@ -363,6 +367,38 @@ export function FilePanel({
       request.current++;
     };
   }, [activated, load]);
+
+  // Each renderer listens once. Keep the currently loaded directory and
+  // session scope current without re-subscribing on ordinary navigation.
+  const directoryChangeRef = useRef((change: {sessionId: string; directory: string}) => {});
+  directoryChangeRef.current = change => {
+    if (mounted.current && activated && !elevated &&
+        normalRemote?.id === change.sessionId && path === change.directory)
+      setEditorRefresh(change);
+  };
+  useEffect(() => {
+    if (!native || !normalRemote?.id) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void getCurrentWebview().listen<{sessionId: string; directory: string}>(
+      "remote-editor-directory-changed",
+      event => { if (!disposed) directoryChangeRef.current(event.payload); },
+    ).then(stop => {
+      if (disposed) stop(); else unlisten = stop;
+    }).catch(() => { /* Manual refresh remains available if registration fails. */ });
+    return () => { disposed = true; unlisten?.(); };
+  }, [normalRemote?.id]);
+  useEffect(() => {
+    if (!editorRefresh) return;
+    if (elevated || remote?.id !== editorRefresh.sessionId || path !== editorRefresh.directory) {
+      setEditorRefresh(null);
+      return;
+    }
+    if (loading || working || sudoBusy || loadedPath !== path) return;
+    setEditorRefresh(null);
+    void load(true);
+  }, [editorRefresh, elevated, remote?.id, path, loadedPath, loading, working, sudoBusy, load]);
+
   function navigate(next: string) {
     const destination = next || ".";
     setMenu(null);

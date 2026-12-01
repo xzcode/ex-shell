@@ -6,7 +6,7 @@ use shell_ex_core::{
     files::EditorFile,
 };
 use std::sync::{Mutex, MutexGuard};
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 pub const LABEL: &str = "remote-editor";
 
@@ -143,6 +143,50 @@ fn update_title(app: &AppHandle, registry: &Registry) {
     }
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DirectoryChanged {
+    session_id: String,
+    directory: String,
+}
+
+fn remote_parent(path: &str) -> &str {
+    match path.rsplit_once('/') {
+        Some(("", _)) => "/",
+        Some((parent, _)) => parent,
+        None => ".",
+    }
+}
+
+// Only report a confirmed write to the owning file renderer. A notification
+// failure must not turn an already committed remote write into a save error.
+async fn notify_directory_changed(
+    app: &AppHandle,
+    state: &AppState,
+    session_id: &str,
+    path: &str,
+) {
+    let Ok(directory) = state
+        .files
+        .canonicalize(session_id, remote_parent(path))
+        .await
+    else {
+        return;
+    };
+    #[cfg(feature = "native-workbench")]
+    let target = format!("{}{}", super::workspace_windows::VIEW_PREFIX, session_id);
+    #[cfg(not(feature = "native-workbench"))]
+    let target = "main".to_owned();
+    let _ = app.emit_to(
+        EventTarget::webview(target),
+        "remote-editor-directory-changed",
+        DirectoryChanged {
+            session_id: session_id.to_owned(),
+            directory,
+        },
+    );
+}
+
 #[tauri::command]
 pub fn editor_window_enabled() -> bool {
     true
@@ -234,6 +278,7 @@ pub async fn editor_window_read(
 
 #[tauri::command]
 pub async fn editor_window_save(
+    app: AppHandle,
     state: State<'_, AppState>,
     document_id: String,
     text: String,
@@ -245,14 +290,17 @@ pub async fn editor_window_save(
     if expected_version.is_empty() || expected_version == "missing" {
         return Err(failure("Read the remote file before saving"));
     }
-    state
+    let file = state
         .files
         .save(&doc.session_id, &doc.path, &text, &expected_version)
-        .await
+        .await?;
+    notify_directory_changed(&app, &state, &doc.session_id, &file.path).await;
+    Ok(file)
 }
 
 #[tauri::command]
 pub async fn editor_window_save_copy(
+    app: AppHandle,
     state: State<'_, AppState>,
     document_id: String,
     path: String,
@@ -263,10 +311,12 @@ pub async fn editor_window_save_copy(
     state.ssh.require_ordinary_session(&doc.session_id).await?;
     // Copy uses the same ordinary session and existing exclusive-create
     // conflict checks. It never replaces the original document binding.
-    state
+    let file = state
         .files
         .save(&doc.session_id, &path, &text, "missing")
-        .await
+        .await?;
+    notify_directory_changed(&app, &state, &doc.session_id, &file.path).await;
+    Ok(file)
 }
 
 #[tauri::command]
@@ -296,6 +346,14 @@ pub async fn editor_window_close(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_parent_uses_sftp_paths_on_all_desktops() {
+        assert_eq!(remote_parent("/file.txt"), "/");
+        assert_eq!(remote_parent("/app/config/file.txt"), "/app/config");
+        assert_eq!(remote_parent("file.txt"), ".");
+        assert_eq!(remote_parent("relative/file.txt"), "relative");
+    }
 
     #[test]
     fn duplicate_paths_are_scoped_to_live_session() {
