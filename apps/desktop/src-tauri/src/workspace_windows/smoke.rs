@@ -248,7 +248,25 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
             return Err("New connection was registered in the wrong workbench".into());
         }
     }
-    move_by_menu(&shell, &b, MAIN).await?;
+    // The explicit button must work on every native OS even when cross-window
+    // pointer delivery is unavailable. Select b without disturbing c.
+    shell.eval(format!(
+        "Array.from(document.querySelectorAll('[data-session-tab-id]')).find(el=>el.dataset.sessionTabId==={})?.click()",
+        serde_json::to_string(&b).unwrap()
+    )).map_err(|e| e.to_string())?;
+    until("select tab for explicit docking", || {
+        let r = coordinator.lock().map_err(|e| e.to_string())?;
+        Ok((r.groups[&target].active.as_ref() == Some(&b)).then_some(()))
+    })
+    .await?;
+    dom(&shell, "!!document.querySelector('[data-action=dock-main]:not(:disabled)')").await?;
+    // The shell snapshot is asynchronous; wait for its selected tab as well.
+    dom(&shell, &format!(
+        "document.querySelector('.session-tab.selected')?.dataset.sessionTabId==={}",
+        serde_json::to_string(&b).unwrap()
+    )).await?;
+    shell.eval("document.querySelector('[data-action=dock-main]:not(:disabled)')?.click()")
+        .map_err(|e| e.to_string())?;
     until("dock tab back into main", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
         Ok(r.routes

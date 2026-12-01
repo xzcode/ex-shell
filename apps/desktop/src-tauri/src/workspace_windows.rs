@@ -1384,6 +1384,22 @@ pub async fn workspace_native_move(
     } else {
         None
     };
+    // Dragging the sole tab of a secondary workbench without hitting another
+    // workbench must not spawn an identical new window. The explicit docking
+    // action remains available even when the compositor cannot deliver a drop.
+    if source != MAIN
+        && target.is_none()
+        && hit.is_none()
+        && coordinator
+            .lock()?
+            .groups
+            .get(source)
+            .is_some_and(|group| group.tabs.len() == 1)
+    {
+        return Err(failure(
+            "No docking target found; use Merge back to main window or move the window by its title bar",
+        ));
+    }
     let (target, before, created) = match (target, hit) {
         (Some(target), _) if target != "new" => (target, before, false),
         (None, Some((target, before))) => (target, before, false),

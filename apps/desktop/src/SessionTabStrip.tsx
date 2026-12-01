@@ -45,7 +45,8 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
         const rect = tab.getBoundingClientRect();
         return { id: tab.dataset.sessionTabId!, left: rect.left, right: rect.right };
       });
-      return { ...tabDropTarget(bounds, tabs, drag.id, drag.x, drag.y),
+      const viewport = detach.current ? {width:window.innerWidth,height:window.innerHeight} : undefined;
+      return { ...tabDropTarget(bounds, tabs, drag.id, drag.x, drag.y, viewport),
         id: drag.id, name: drag.name, x: drag.x, y: drag.y, top: bounds.top + 3, height: Math.max(0, bounds.height - 6) };
     }
     function stop(commit: boolean) {
@@ -83,7 +84,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
     function move(event: PointerEvent) {
       const drag = candidate.current;
       if (!drag || event.pointerId !== drag.pointerId) return;
-      if (!drag.node.isConnected) { stop(false); return; }
+      if (!drag.node.isConnected || (event.buttons & 1) === 0) { stop(false); return; }
       drag.x = event.clientX; drag.y = event.clientY;
       if (!drag.moved) {
         if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < TAB_DRAG_THRESHOLD) return;
@@ -102,7 +103,13 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
       stop(true);
     }
     function cancel(event: PointerEvent) { if (candidate.current?.pointerId === event.pointerId) stop(false); }
-    function blur() { stop(false); }
+    function blur() {
+      const drag = candidate.current;
+      // Some desktop WebViews lose focus as a captured pointer crosses native
+      // windows. Keep the gesture only while capture is demonstrably alive;
+      // pointercancel/lostcapture still cancel it rather than guessing a drop.
+      if (!drag?.moved || !drag.node.hasPointerCapture(drag.pointerId)) stop(false);
+    }
     function key(event: KeyboardEvent) {
       if (event.key === "Escape" && candidate.current?.moved) {
         event.preventDefault(); event.stopPropagation(); stop(false);
@@ -132,6 +139,9 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
       || (event.target instanceof Element && event.target.closest("button"))) return;
     const { clientX: x, clientY: y, pointerId, currentTarget: node } = event;
     candidate.current = { id: session.id, name: session.name, pointerId, startX: x, startY: y, x, y, moved: false, node };
+    if (detach.current) {
+      try { node.setPointerCapture(pointerId); } catch { /* Keep window listeners as fallback. */ }
+    }
   }
   return <div ref={strip} className="session-tabs" onPointerDownCapture={() => { suppressClick.current = false; }}
     onClickCapture={event => {
@@ -163,12 +173,12 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
         style={{ left: preview.markerX, top: preview.top, height: preview.height }}/>}
       <div className="session-tab-drag-preview" aria-hidden="true"
         style={{ left: Math.max(4, Math.min(preview.x + 14, window.innerWidth - 240)), top: Math.max(4, Math.min(preview.y + 15, window.innerHeight - 55)) }}>
-        <span>{preview.name}</span>{preview.outside && <small>{tr(onDetach ? "松开以移动到独立窗口" : "移回标签栏继续排序")}</small>}
+        <span>{preview.name}</span>{preview.outside && <small>{tr(onDetach ? "拖到其他窗口标签栏合并，或松开分离" : "移回标签栏继续排序")}</small>}
       </div>
     </>, document.body)}
     {menu && onMove && createPortal(<div className="context-menu session-tab-menu" style={{position:"fixed",left:Math.max(4,Math.min(menu.x,window.innerWidth-230)),top:Math.max(4,Math.min(menu.y,window.innerHeight-200))}}>
       <button data-window-target="new" onClick={() => { const id=menu.id;setMenu(null);onMove(id,"new"); }}>{tr("分离到新窗口")}</button>
-      {windows.map(w => <button key={w.id} data-window-target={w.id} onClick={() => { const id=menu.id;setMenu(null);onMove(id,w.id); }}>{tr("移动到 {0}",w.title)}</button>)}
+      {windows.map(w => <button key={w.id} data-window-target={w.id} onClick={() => { const id=menu.id;setMenu(null);onMove(id,w.id); }}>{w.id === "main" ? tr("合并回主窗口") : tr("移动到 {0}",w.title)}</button>)}
     </div>,document.body)}
   </div>;
 }

@@ -12,6 +12,10 @@ test("tab insertion uses stable session identities, stale anchors and current li
   expect(tabDropTarget(strip,tabs,"a",290,40)).toEqual({outside:false,before:null,markerX:299});
   expect(tabDropTarget(strip,tabs,"a",290,90).outside).toBe(false);
   expect(tabDropTarget(strip,tabs,"a",290,100).outside).toBe(true);
+  // The strip hysteresis must never swallow a release over an adjacent window.
+  expect(tabDropTarget(strip,tabs,"a",-5,40,{width:300,height:500}).outside).toBe(true);
+  expect(tabDropTarget(strip,tabs,"a",305,40,{width:300,height:500}).outside).toBe(true);
+  expect(tabDropTarget(strip,tabs,"a",290,90,{width:300,height:500}).outside).toBe(false);
 });
 
 test("future window ownership model moves a tab once and only drops empty secondary groups", () => {

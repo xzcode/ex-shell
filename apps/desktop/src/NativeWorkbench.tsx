@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Channel } from "@tauri-apps/api/core";
-import { ArrowDownUp, Code2, Columns2, Container, Folder, Maximize2, Network, PanelBottom, PanelLeft, Plus, Rows2, X } from "lucide-react";
+import { ArrowDownUp, ArrowLeftToLine, Code2, Columns2, Container, Folder, Maximize2, Network, PanelBottom, PanelLeft, Plus, Rows2, X } from "lucide-react";
 import { tr, useLocale } from "./i18n";
 import { api, errorText } from "./api";
 import { SessionTabStrip } from "./SessionTabStrip";
@@ -62,7 +62,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
       const strip = root.current.querySelector(".session-tabs");
       if (!strip) return;
       const layout = {
-        area: area(content.current), strip: area(strip),
+        area: area(content.current), strip: area(strip.closest(".session-bar") ?? strip),
         tabs: Array.from(strip.querySelectorAll<HTMLElement>("[data-session-tab-id]"))
           .map(el => ({id: el.dataset.sessionTabId!, area: area(el)})),
         blocked: !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay, .palette"),
@@ -115,6 +115,12 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
         onSelect={onSelect} onClose={onClose} onReorder={(id,before) => onMove(id, windowId, before)}
         onDetach={(id,point) => onMove(id, null, null, point)} onMove={(id,target) => onMove(id,target,null)}
         windows={snapshot.windows.filter(w => w.id !== windowId)}/>
+      {windowId !== "main" && snapshot.windows.some(w => w.id === "main") && <button
+        className="button secondary small" data-action="dock-main" title={tr("合并当前标签到主窗口")}
+        disabled={!snapshot.activeId || connecting > 0}
+        onClick={() => { if (snapshot.activeId) onMove(snapshot.activeId, "main", null); }}>
+        <ArrowLeftToLine size={14}/>{tr("合并回主窗口")}
+      </button>}
       <IconButton title={tr("新建会话")} onClick={onNew}><Plus size={16}/></IconButton>
       <span className="toolbar-separator"/>
       <IconButton title={tr("左右分屏")} active={snapshot.split==="horizontal"} disabled={snapshot.sessions.length<2}

@@ -21,8 +21,11 @@ export type StripRect = { left: number; right: number; top: number; bottom: numb
 export const TAB_DRAG_THRESHOLD = 6;
 export const TAB_EXIT_MARGIN = 36;
 
-export function tabDropTarget(strip: StripRect, tabs: readonly TabRect[], id: string, x: number, y: number) {
-  const outside = x < strip.left - TAB_EXIT_MARGIN || x > strip.right + TAB_EXIT_MARGIN
+export function tabDropTarget(strip: StripRect, tabs: readonly TabRect[], id: string, x: number, y: number, viewport?: {width:number;height:number}) {
+  // A pointer released outside the native source client must be hit-tested
+  // against other windows even when it is within the local strip's hysteresis.
+  const leftViewport = !!viewport && (x < 0 || y < 0 || x >= viewport.width || y >= viewport.height);
+  const outside = leftViewport || x < strip.left - TAB_EXIT_MARGIN || x > strip.right + TAB_EXIT_MARGIN
     || y < strip.top - TAB_EXIT_MARGIN || y > strip.bottom + TAB_EXIT_MARGIN;
   const others = tabs.filter(tab => tab.id !== id);
   const before = others.find(tab => x < (tab.left + tab.right) / 2);
