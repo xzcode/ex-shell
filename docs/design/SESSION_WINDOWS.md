@@ -78,3 +78,7 @@ The opt-in native-workbench-smoke build runs the actual desktop product with a s
 ### Browser coverage of the opt-in renderer path
 
 The native-shell and session-renderer browser fixtures use a mocked Tauri IPC bridge. They check shell window-target menu requests, geometry blocking under shell dialogs, split request wiring, and that changing a session's parent window ID keeps the actual mounted terminal DOM, ordinary file navigation and cached monitor data. The fixtures are not evidence of real OS reparent or IPC-channel behavior; those remain covered by the separate native workflows.
+
+### 2026-12-01 native acceptance update
+
+The macOS actual-product PTY lifecycle test passed at 227c271: three native terminals, unchanged renderer across detach/dock, continued output, secondary-window close and split. Linux and Windows reached the main UI but timed out before local PTY registration. The smoke harness previously waited for any enabled utility button; the Help buttons may be enabled before the local-terminal action. Wait for the actual local action to be enabled, and report the route registry and toast text on failure. The browser UI run was separately blocked by a font-package mirror outage, not a recorded test assertion. Continue functional tests after a bounded retry of the optional screenshot font installation. Remote SSH and physical cross-window pointer acceptance are still outstanding.

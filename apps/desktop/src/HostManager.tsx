@@ -177,7 +177,7 @@ export function HostManager(props: Props) {
         </div>)}
         <div className="flex-spacer" />
         <div className="host-manager-utilities">
-          <button onClick={props.onLocal} disabled={blocked}><TerminalSquare size={14} /><span>{tr("本地终端")}</span></button>
+          <button data-action="open-local" onClick={props.onLocal} disabled={blocked}><TerminalSquare size={14} /><span>{tr("本地终端")}</span></button>
           <button onClick={props.onLinuxHelp}><Code2 size={14} /><span>{tr("Linux 命令帮助")}</span></button>
           <button onClick={props.onHelp}><CircleHelp size={14} /><span>{tr("使用指南")}</span></button>
         </div>

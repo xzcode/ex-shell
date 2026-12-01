@@ -84,15 +84,12 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
     shell
         .eval("document.querySelector('.manage-hosts-button')?.click()")
         .map_err(|e| e.to_string())?;
-    dom(
-        shell,
-        "!!document.querySelector('.host-manager-utilities button:not(:disabled)')",
-    )
-    .await?;
+    dom(shell, "!!document.querySelector('[data-action=open-local]:not(:disabled)')").await?;
+    println!("Local terminal action is ready in {}", shell.label());
     shell
-        .eval("document.querySelector('.host-manager-utilities button')?.click()")
+        .eval("document.querySelector('[data-action=open-local]:not(:disabled)')?.click()")
         .map_err(|e| e.to_string())?;
-    let id = until("local PTY registration", || {
+    let result = until("local PTY registration", || {
         let snapshot = state
             .workbenches
             .snapshot(shell.label())
@@ -101,7 +98,21 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
             .then_some(snapshot.active_id)
             .flatten())
     })
-    .await?;
+    .await;
+    let id = match result {
+        Ok(id) => id,
+        Err(error) => {
+            let page = evaluate(shell, "({body:document.body?.innerText?.slice(0,1500),localDisabled:document.querySelector('[data-action=open-local]')?.disabled,toast:document.querySelector('.toast-stack')?.innerText})").await;
+            let registry = state.workbenches.lock().map_err(|e| e.to_string())?;
+            let routes: Vec<_> = registry.routes.iter().map(|(id, route)| {
+                (id, &route.window, route.bound, route.failed, route.info.is_some())
+            }).collect();
+            return Err(format!(
+                "{error}; shell={}; routes={routes:?}; page={page:?}",
+                shell.label()
+            ));
+        }
+    };
     let view = app
         .get_webview(&view_label(&id))
         .ok_or("Local workspace WebView missing")?;

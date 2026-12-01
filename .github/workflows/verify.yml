@@ -57,7 +57,16 @@ jobs:
         run: npm run build
       - name: Install compact Chinese font for visual verification
         timeout-minutes: 6
-        run: sudo apt-get install -y --no-install-recommends fonts-wqy-microhei
+        run: |
+          # Font installation is only for visual captures. A mirror outage
+          # must not prevent the functional UI regression suite from running.
+          for attempt in 1 2 3; do
+            if sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends fonts-wqy-microhei; then
+              exit 0
+            fi
+            sudo apt-get -o Acquire::Retries=2 update || true
+          done
+          echo "::warning::Optional Chinese screenshot font unavailable; functional UI checks continue with runner fonts."
       - name: Check runner Chrome for UI verification
         run: google-chrome --version
       - name: Workbench interactions and visual captures
