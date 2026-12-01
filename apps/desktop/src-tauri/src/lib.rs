@@ -1409,9 +1409,7 @@ pub fn run() {
     app.run(|handle, event| {
         if let tauri::RunEvent::WindowEvent { label, event, .. } = &event {
             match event {
-                tauri::WindowEvent::CloseRequested { api, .. }
-                    if label == editor_window::LABEL =>
-                {
+                tauri::WindowEvent::CloseRequested { api, .. } if label == editor_window::LABEL => {
                     api.prevent_close();
                     handle.state::<AppState>().editors.request_close();
                 }

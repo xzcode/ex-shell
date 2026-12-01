@@ -72,6 +72,8 @@ test("native session renderer keeps ordinary file state and one terminal subscri
         switch(command){
           case "workspace_native_context": return context;
           case "workspace_native_subscribe": subscriptions++;return null;
+          case "editor_window_enabled":return true;
+          case "editor_window_open":return null;
           case "sftp_realpath":
             files++;
             if(args.path===".") return new Promise<string>(resolve=>{releaseHome=()=>resolve("/app");});
@@ -131,4 +133,7 @@ test("native session renderer keeps ordinary file state and one terminal subscri
   await expect(page.locator(".file-list tbody")).toContainText("example.log");
   expect(await page.evaluate(()=>(window as any).__nativeViewFixture.subscriptions())).toBe(1);
   expect(await page.evaluate(()=>(window as any).__nativeViewFixture.files())).toBe(before);
+  await page.locator(".file-list tbody tr").filter({hasText:"example.log"}).dblclick();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeViewFixture.requests().find((r:any)=>r.command==="editor_window_open")?.args)).toMatchObject({sessionId:"fixture-remote",path:"/app/logs/example.log",hostName:"Remote fixture"});
+  await expect(page.locator(".modal-scrim")).toHaveCount(0);
 });

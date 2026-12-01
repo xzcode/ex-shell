@@ -301,6 +301,49 @@ pub(super) async fn exercise(app: &AppHandle, main: &Webview) -> std::result::Re
     }
     dom(&view, &format!("document.querySelector('.path-form input')?.value==={path} && document.querySelector('.file-list tbody')?.innerText.includes('second-fixture.txt')===true")).await?;
     echo_marker_for(&view, &second, "REMOTE_DOCKED", false).await?;
+    exercise_editor(app, &view, &root.join("two/second-fixture.txt")).await?;
     println!("REMOTE_WORKBENCH_SMOKE_OK: two real SSH sessions, SFTP/monitor caches and physical X11 tear-off/docking");
+    Ok(())
+}
+
+async fn exercise_editor(
+    app: &AppHandle,
+    view: &Webview,
+    path: &std::path::Path,
+) -> std::result::Result<(), String> {
+    view.eval("Array.from(document.querySelectorAll('.file-list tbody tr')).find(row=>row.innerText.includes('second-fixture.txt'))?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+        .map_err(|e| e.to_string())?;
+    let editor = until("standalone remote editor window", || {
+        Ok(app.get_webview(crate::editor_window::LABEL))
+    }).await?;
+    dom(&editor, "document.querySelectorAll('.editor-window-tabs [role=tab]').length===1 && document.querySelector('.editor-window-pane .view-lines')?.innerText.includes('two')===true").await?;
+    // Open the same file again; the existing document and renderer are reused.
+    view.eval("Array.from(document.querySelectorAll('.file-list tbody tr')).find(row=>row.innerText.includes('second-fixture.txt'))?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+        .map_err(|e| e.to_string())?;
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    dom(&editor, "document.querySelectorAll('.editor-window-tabs [role=tab]').length===1").await?;
+    let point = physical_point(&editor, ".editor-window-monaco .view-lines", 0.12, 0.12).await?;
+    editor.window().set_focus().map_err(|e| e.to_string())?;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let result = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("xdotool").args([
+            "mousemove", &point.x.to_string(), &point.y.to_string(), "click", "1", "key",
+            "ctrl+a", "type", "--clearmodifiers", "shell-ex-native-edited",
+        ]).output()
+    }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        return Err("Native editor keyboard input failed".into());
+    }
+    dom(&editor, "!!document.querySelector('.editor-window-dirty') && document.querySelector('.editor-window-pane .view-lines')?.innerText.includes('shell-ex-native-edited')===true").await?;
+    editor.eval("Array.from(document.querySelectorAll('.editor-window-menu button')).find(b=>/^(Save|保存)$/.test(b.innerText.trim()))?.click()")
+        .map_err(|e| e.to_string())?;
+    until("remote editor saved actual fixture file", || {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        Ok((text == "shell-ex-native-edited").then_some(()))
+    }).await?;
+    dom(&editor, "!document.querySelector('.editor-window-dirty')").await?;
+    editor.window().close().map_err(|e| e.to_string())?;
+    dom(&editor, "document.querySelectorAll('.editor-window-tabs [role=tab]').length===0").await?;
+    println!("REMOTE_EDITOR_SMOKE_OK: native editor reused document, accepted keyboard input and saved actual SSH file");
     Ok(())
 }

@@ -1,7 +1,7 @@
 name: Native workbench integration
 on:
   push:
-    branches: ['codex/native-workbench-integration']
+    branches: ['codex/native-workbench-integration', 'codex/remote-editor-window']
     paths:
       - 'apps/desktop/src/**'
       - 'apps/desktop/src-tauri/**'
@@ -43,6 +43,8 @@ jobs:
         run: cargo check --locked -p shell-ex --features native-workbench
       - name: Native coordinator ownership and IPC unit tests
         run: cargo test --locked -p shell-ex --features native-workbench --lib workspace_windows::tests
+      - name: Standalone editor registry and command permission tests
+        run: cargo test --locked -p shell-ex --features native-workbench --lib editor_window::tests
       - name: Confirm production build still compiles without feature
         run: cargo check --locked -p shell-ex
       - name: Compile actual native smoke executable
@@ -59,6 +61,7 @@ jobs:
           export SHELL_EX_NATIVE_SMOKE_DIR="$(mktemp -d)"
           python3 scripts/ssh_fixture.py timeout 300s xvfb-run -a -s "-screen 0 3000x1200x24" dbus-run-session -- sh -c 'openbox >/tmp/shell-ex-smoke-wm.log 2>&1 & exec target/debug/shell-ex' 2>&1 | tee smoke.log
           grep -F REMOTE_WORKBENCH_SMOKE_OK smoke.log
+          grep -F REMOTE_EDITOR_SMOKE_OK smoke.log
           grep -F NATIVE_WORKBENCH_SMOKE_OK smoke.log
       - name: Run actual workbench lifecycle (macOS)
         if: runner.os == 'macOS'

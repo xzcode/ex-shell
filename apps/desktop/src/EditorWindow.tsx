@@ -31,7 +31,6 @@ export default function EditorWindow() {
   const closeLock=useRef(false);
   const lastClose=useRef(0);
   const latest=useRef(snapshot);
-  latest.current=snapshot;
 
   const update=useCallback((id:string,fn:(previous:Draft)=>Draft)=>{
     const next={...draftsRef.current,[id]:fn(draftsRef.current[id]||emptyDraft)};
@@ -64,8 +63,13 @@ export default function EditorWindow() {
     document.title=tr("远程文本编辑器");
     for(const doc of next.documents) if(!previous.has(doc.id)) void load(doc.id);
   },[load]);
+  // Serialize snapshot acceptance, including explicit selection/close refresh,
+  // so an older poll cannot resurrect a document after it was closed.
+  const snapshotRequest=useRef(0);
   const refresh=useCallback(async()=>{
+    const serial=++snapshotRequest.current;
     const next=await api<Snapshot>("editor_window_snapshot");
+    if(serial!==snapshotRequest.current)return;
     if(JSON.stringify(next)!==JSON.stringify(latest.current)) accept(next);
   },[accept]);
 
@@ -78,7 +82,10 @@ export default function EditorWindow() {
       }
       if(ids.some(id=>dirty(draftsRef.current[id])) &&
         !(await confirmAction(tr("有未保存的文件修改，关闭将放弃这些修改。"),tr("关闭编辑器")))) return;
+      // Recheck after the asynchronous confirmation: a save may have started.
+      if(ids.some(id=>draftsRef.current[id]?.busy))return;
       await api("editor_window_close",{documentIds:ids});
+      setCopy(current=>current&&ids.includes(current.id)?null:current);
       await refresh();
     }catch(e){setError(errorText(e));}finally{closeLock.current=false;}
   }
@@ -87,11 +94,11 @@ export default function EditorWindow() {
     let disposed=false,timer:ReturnType<typeof setTimeout>;
     async function sync(){
       try {
+        const serial=++snapshotRequest.current;
         const next=await api<Snapshot>("editor_window_snapshot");
         if(disposed)return;
-        if(JSON.stringify(next)!==JSON.stringify(latest.current)) accept(next);
-        setError("");
-        if(next.closeRequested!==lastClose.current){
+        if(serial===snapshotRequest.current&&JSON.stringify(next)!==JSON.stringify(latest.current)) accept(next);
+        if(serial===snapshotRequest.current&&next.closeRequested!==lastClose.current){
           lastClose.current=next.closeRequested;
           void closeRef.current(next.documents.map(d=>d.id));
         }
@@ -201,7 +208,7 @@ export default function EditorWindow() {
                 editors.current.set(doc.id,editor);
                 editor.onDidChangeCursorPosition(event=>setPositions(old=>({...old,[doc.id]:{line:event.position.lineNumber,column:event.position.column}})));
               }}
-              onChange={text=>{if(!draftsRef.current[doc.id]?.busy)update(doc.id,d=>({...d,text:text??""}));}}
+              onChange={text=>{if(known.current.has(doc.id)&&!draftsRef.current[doc.id]?.busy)update(doc.id,d=>({...d,text:text??""}));}}
               options={{fontSize:14,minimap:{enabled:false},padding:{top:8},lineNumbers:"on",scrollBeyondLastLine:false,automaticLayout:true,wordWrap:wrap?"on":"off",tabSize:2,readOnly:value.busy,renderWhitespace:"selection"}}
             />
           </div>:value.error?<Empty icon={<FileCode2 size={24}/>} title={tr("无法读取文件")} text={tr("请检查文件大小、类型和访问权限。")}/>:<div className="empty"><Busy text={tr("读取远程文件…")}/></div>}
