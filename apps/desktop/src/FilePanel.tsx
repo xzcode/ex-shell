@@ -370,7 +370,7 @@ export function FilePanel({
 
   // Each renderer listens once. Keep the currently loaded directory and
   // session scope current without re-subscribing on ordinary navigation.
-  const directoryChangeRef = useRef((change: {sessionId: string; directory: string}) => {});
+  const directoryChangeRef = useRef((_change: {sessionId: string; directory: string}) => {});
   directoryChangeRef.current = change => {
     if (mounted.current && activated && !elevated &&
         normalRemote?.id === change.sessionId && path === change.directory)

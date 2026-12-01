@@ -160,12 +160,7 @@ fn remote_parent(path: &str) -> &str {
 
 // Only report a confirmed write to the owning file renderer. A notification
 // failure must not turn an already committed remote write into a save error.
-async fn notify_directory_changed(
-    app: &AppHandle,
-    state: &AppState,
-    session_id: &str,
-    path: &str,
-) {
+async fn notify_directory_changed(app: &AppHandle, state: &AppState, session_id: &str, path: &str) {
     let Ok(directory) = state
         .files
         .canonicalize(session_id, remote_parent(path))
