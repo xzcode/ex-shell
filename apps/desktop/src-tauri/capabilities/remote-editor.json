@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote-editor",
+  "description": "Detached text editor; file access is restricted to registered document capabilities by native commands.",
+  "webviews": [
+    "remote-editor"
+  ],
+  "permissions": [
+    "dialog:allow-confirm",
+    "dialog:allow-message"
+  ]
+}

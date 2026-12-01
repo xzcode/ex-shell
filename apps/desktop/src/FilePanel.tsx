@@ -401,11 +401,28 @@ export function FilePanel({
     };
   }, [!!menu]);
   function openEntry(entry: FileEntry, plain = defaultPlainEditor) {
-    if (entry.isDir) navigate(entry.path);
-    else {
+    if (entry.isDir) { navigate(entry.path); return; }
+    if (!remote) return;
+    // Elevated editing stays in its revocable file-browser scope. Ordinary
+    // native sessions open the shared standalone editor without changing tab.
+    if (elevated || !native) {
       setPlainEditor(plain);
       setEditing(entry.path);
+      return;
     }
+    const id = remote.id, hostName = normalRemote?.name || remote.name;
+    void (async () => {
+      try {
+        const enabled = await api<boolean>("editor_window_enabled");
+        if (sessionIdentity.current !== id || !mounted.current) return;
+        if (enabled === true) {
+          await api("editor_window_open", {sessionId:id,path:entry.path,hostName,plainText:plain});
+        } else {
+          setPlainEditor(plain);
+          setEditing(entry.path);
+        }
+      } catch (e) { notify(errorText(e), "error"); }
+    })();
   }
   function chooseDefaultEditor(plain: boolean) {
     setDefaultPlainEditor(plain);

@@ -3443,3 +3443,21 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .native-split-gap { background:var(--terminal); }
 .native-session-view.terminal-only .workspace-main { min-height:0; }
 .native-session-view.terminal-only .terminal-area { min-height:0; }
+
+/* Dedicated remote text editor: native window, same theme tokens as the workbench. */
+.editor-window { display:flex; flex-direction:column; width:100%; height:100%; min-height:0; background:var(--bg); color:var(--text); }
+.editor-window-menu { display:flex; align-items:center; flex-wrap:wrap; gap:3px; padding:5px 8px; background:var(--surface-tools); border-bottom:1px solid var(--border); }
+.editor-window-menu > .editor-menu-group { display:flex; align-items:center; gap:4px; }
+.editor-window-menu .editor-menu-label { color:var(--muted); padding:0 5px; font-size:11px; font-weight:600; }
+.editor-window-tabs { display:flex; flex-shrink:0; min-height:35px; overflow-x:auto; background:var(--surface-tabs); border-bottom:1px solid var(--border); }
+.editor-window-tabs .session-tab { max-width:290px; min-width:110px; flex-shrink:0; }
+.editor-window-tab-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.editor-window-tab-host { font-size:10px; color:var(--muted); max-width:110px; overflow:hidden; text-overflow:ellipsis; }
+.editor-window-path { flex-shrink:0; padding:5px 10px; border-bottom:1px solid var(--border); background:var(--panel); color:var(--muted); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.editor-window-content { display:flex; flex:1; min-height:0; position:relative; }
+.editor-window-pane { flex:1; min-height:0; min-width:0; flex-direction:column; }
+.editor-window-monaco { flex:1; min-height:0; min-width:0; }
+.editor-window-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:6px 10px; background:var(--surface-status); color:var(--muted); font-size:11px; border-top:1px solid var(--border); }
+.editor-window-notice { padding:5px 10px; color:var(--muted); font-size:11px; }
+.editor-window-dirty { color:var(--amber); font-size:10px; }
+.editor-window .monaco-editor { -webkit-user-select:text; user-select:text; }

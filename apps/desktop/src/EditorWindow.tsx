@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import Editor from "@monaco-editor/react";
+import type * as monaco from "monaco-editor";
+import { Save, SaveAll, Copy, RefreshCw, Search, Replace, WrapText, X, FileCode2 } from "lucide-react";
+import { api, bytes, confirmAction, errorText } from "./api";
+import { tr, useLocale } from "./i18n";
+import { language, useEditorTheme } from "./RemoteEditor";
+import { Busy, Empty, ErrorBox, Modal, Field } from "./ui";
+import type { RemoteFile } from "./types";
+
+type Doc = {id:string;sessionId:string;hostName:string;path:string;plainText:boolean};
+type Snapshot = {documents:Doc[];activeId:string|null;closeRequested:number;theme:string};
+type Draft = {file:RemoteFile|null;text:string;busy:boolean;error:string};
+const emptyDraft: Draft = {file:null,text:"",busy:false,error:""};
+const dirty = (draft?:Draft) => !!draft?.file && draft.text !== draft.file.text;
+const filename = (path:string) => path.split("/").pop() || path;
+
+export default function EditorWindow() {
+  useLocale();
+  const theme = useEditorTheme();
+  const [snapshot,setSnapshot] = useState<Snapshot>({documents:[],activeId:null,closeRequested:0,theme:"gray"});
+  const [drafts,setDrafts] = useState<Record<string,Draft>>({});
+  const draftsRef=useRef<Record<string,Draft>>({});
+  const known=useRef(new Set<string>());
+  const editors=useRef(new Map<string,monaco.editor.IStandaloneCodeEditor>());
+  const [notice,setNotice]=useState("");
+  const [error,setError]=useState("");
+  const [wrap,setWrap]=useState(false);
+  const [positions,setPositions]=useState<Record<string,{line:number;column:number}>>({});
+  const [copy,setCopy]=useState<{id:string;path:string}|null>(null);
+  const closeLock=useRef(false);
+  const lastClose=useRef(0);
+  const latest=useRef(snapshot);
+  latest.current=snapshot;
+
+  const update=useCallback((id:string,fn:(previous:Draft)=>Draft)=>{
+    const next={...draftsRef.current,[id]:fn(draftsRef.current[id]||emptyDraft)};
+    draftsRef.current=next;
+    setDrafts(next);
+  },[]);
+  const load=useCallback(async(id:string)=>{
+    if(draftsRef.current[id]?.busy) return;
+    update(id,d=>({...d,busy:true,error:""}));
+    try {
+      const file=await api<RemoteFile>("editor_window_read",{documentId:id});
+      if(known.current.has(id)) update(id,()=>({file,text:file.text,busy:false,error:""}));
+    } catch(e) {
+      if(known.current.has(id)) update(id,d=>({...d,busy:false,error:errorText(e)}));
+    }
+  },[update]);
+  const accept=useCallback((next:Snapshot)=>{
+    const ids=new Set(next.documents.map(doc=>doc.id));
+    const previous=known.current;
+    known.current=ids;
+    const removed=[...previous].filter(id=>!ids.has(id));
+    if(removed.length){
+      const values={...draftsRef.current};
+      for(const id of removed){delete values[id];editors.current.delete(id);}
+      draftsRef.current=values;setDrafts(values);
+    }
+    latest.current=next;
+    setSnapshot(next);
+    document.documentElement.dataset.theme=next.theme;
+    document.title=tr("远程文本编辑器");
+    for(const doc of next.documents) if(!previous.has(doc.id)) void load(doc.id);
+  },[load]);
+  const refresh=useCallback(async()=>{
+    const next=await api<Snapshot>("editor_window_snapshot");
+    if(JSON.stringify(next)!==JSON.stringify(latest.current)) accept(next);
+  },[accept]);
+
+  async function closeDocuments(ids:string[]){
+    if(!ids.length||closeLock.current) return;
+    closeLock.current=true;
+    try {
+      if(ids.some(id=>draftsRef.current[id]?.busy)){
+        setNotice(tr("文件正在处理，请完成后再关闭。"));return;
+      }
+      if(ids.some(id=>dirty(draftsRef.current[id])) &&
+        !(await confirmAction(tr("有未保存的文件修改，关闭将放弃这些修改。"),tr("关闭编辑器")))) return;
+      await api("editor_window_close",{documentIds:ids});
+      await refresh();
+    }catch(e){setError(errorText(e));}finally{closeLock.current=false;}
+  }
+  const closeRef=useRef(closeDocuments);closeRef.current=closeDocuments;
+  useEffect(()=>{
+    let disposed=false,timer:ReturnType<typeof setTimeout>;
+    async function sync(){
+      try {
+        const next=await api<Snapshot>("editor_window_snapshot");
+        if(disposed)return;
+        if(JSON.stringify(next)!==JSON.stringify(latest.current)) accept(next);
+        setError("");
+        if(next.closeRequested!==lastClose.current){
+          lastClose.current=next.closeRequested;
+          void closeRef.current(next.documents.map(d=>d.id));
+        }
+      }catch(e){if(!disposed)setError(errorText(e));}
+      if(!disposed)timer=setTimeout(sync,350);
+    }
+    void sync();
+    return()=>{disposed=true;clearTimeout(timer);};
+  },[accept]);
+
+  const active=snapshot.documents.find(d=>d.id===snapshot.activeId);
+  const draft=active?drafts[active.id]:undefined;
+  const anyDirty=snapshot.documents.some(doc=>dirty(drafts[doc.id]));
+  const anyBusy=snapshot.documents.some(doc=>drafts[doc.id]?.busy);
+  async function select(id:string){
+    try{await api("editor_window_select",{documentId:id});await refresh();}catch(e){setError(errorText(e));}
+  }
+  async function save(id:string){
+    const value=draftsRef.current[id];
+    if(!value?.file||value.busy||!dirty(value))return;
+    update(id,d=>({...d,busy:true,error:""}));
+    try{
+      const next=await api<RemoteFile>("editor_window_save",{documentId:id,text:value.text,expectedVersion:value.file.version});
+      update(id,d=>({...d,file:next,text:d.text===value.text?next.text:d.text,busy:false,error:""}));
+      setNotice(tr("文件已安全保存。"));
+    }catch(e){update(id,d=>({...d,busy:false,error:errorText(e)}));}
+  }
+  async function saveAll(){
+    for(const doc of latest.current.documents) if(dirty(draftsRef.current[doc.id])) await save(doc.id);
+  }
+  async function reload(id:string){
+    if(!dirty(draftsRef.current[id])||await confirmAction(tr("将放弃本地修改，重新读取远程文件。"),tr("重新载入")))await load(id);
+  }
+  async function saveCopy(){
+    if(!copy)return;
+    const {id,path}=copy,value=draftsRef.current[id];
+    if(!value?.file||value.busy||!path.trim())return;
+    update(id,d=>({...d,busy:true,error:""}));
+    try{
+      await api("editor_window_save_copy",{documentId:id,path:path.trim(),text:value.text});
+      setCopy(null);setNotice(tr("副本已保存，原编辑内容保持不变。"));
+    }catch(e){update(id,d=>({...d,error:errorText(e)}));}
+    finally{update(id,d=>({...d,busy:false}));}
+  }
+  function action(command:string){
+    if(active)void editors.current.get(active.id)?.getAction(command)?.run();
+  }
+  const keyRef=useRef<(event:KeyboardEvent)=>void>(()=>{});
+  keyRef.current=event=>{
+    if(copy||!(event.metaKey||event.ctrlKey))return;
+    const key=event.key.toLowerCase();
+    if(key==="s"){
+      event.preventDefault();event.stopPropagation();
+      if(event.shiftKey)void saveAll();else if(active)void save(active.id);
+    }else if(key==="f"&&active){
+      event.preventDefault();event.stopPropagation();action("actions.find");
+    }
+  };
+  useEffect(()=>{
+    const handler=(event:KeyboardEvent)=>keyRef.current(event);
+    document.addEventListener("keydown",handler,true);
+    return()=>document.removeEventListener("keydown",handler,true);
+  },[]);
+  const currentPos=active?positions[active.id]:undefined;
+
+  return <div className="editor-window">
+    <header className="editor-window-menu">
+      <div className="editor-menu-group">
+        <span className="editor-menu-label">{tr("文件")}</span>
+        <button className="button primary small" disabled={!active||!dirty(draft)||!!draft?.busy} onClick={()=>active&&void save(active.id)}><Save size={14}/>{tr("保存")}</button>
+        <button className="button secondary small" disabled={!anyDirty||anyBusy} onClick={()=>void saveAll()}><SaveAll size={14}/>{tr("保存全部")}</button>
+        <button className="button secondary small" disabled={!active||!draft?.file||draft.busy} onClick={()=>active&&setCopy({id:active.id,path:active.path+".copy"})}><Copy size={14}/>{tr("另存副本")}</button>
+        <button className="button secondary small" disabled={!active||!!draft?.busy} onClick={()=>active&&void reload(active.id)}><RefreshCw size={14}/>{tr("重新载入")}</button>
+      </div>
+      <span className="toolbar-separator"/>
+      <div className="editor-menu-group">
+        <span className="editor-menu-label">{tr("搜索")}</span>
+        <button className="button secondary small" disabled={!draft?.file} onClick={()=>action("actions.find")}><Search size={14}/>{tr("查找")}</button>
+        <button className="button secondary small" disabled={!draft?.file} onClick={()=>action("editor.action.startFindReplaceAction")}><Replace size={14}/>{tr("查找和替换")}</button>
+        <button className={"button secondary small"+(wrap?" active":"")} aria-pressed={wrap} onClick={()=>setWrap(v=>!v)}><WrapText size={14}/>{tr("自动换行")}</button>
+      </div>
+      <span className="flex-spacer"/>
+      <button className="button subtle small" disabled={!snapshot.documents.length||anyBusy} onClick={()=>void closeDocuments(snapshot.documents.map(d=>d.id))}>{tr("关闭全部")}</button>
+    </header>
+    <div className="editor-window-tabs" role="tablist">
+      {snapshot.documents.map(doc=><div key={doc.id} data-document-id={doc.id} title={doc.hostName+" · "+doc.path}
+        className={"session-tab"+(active?.id===doc.id?" selected":"")} role="tab" aria-selected={active?.id===doc.id}
+        tabIndex={0} onClick={()=>void select(doc.id)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==="Enter"||e.key===" ")){e.preventDefault();void select(doc.id);}}}>
+        {dirty(drafts[doc.id])&&<span className="editor-window-dirty" title={tr("尚未保存")}>●</span>}
+        <span className="editor-window-tab-name">{filename(doc.path)}</span>
+        <small className="editor-window-tab-host">{doc.hostName}</small>
+        <button title={tr("关闭 {0}",filename(doc.path))} aria-label={tr("关闭 {0}",filename(doc.path))} onClick={e=>{e.stopPropagation();void closeDocuments([doc.id]);}}><X size={13}/></button>
+      </div>)}
+    </div>
+    <div className="editor-window-path" title={active?.path}>{active?active.hostName+"  ·  "+active.path:tr("远程文本编辑器")}</div>
+    {error&&<ErrorBox message={error}/>}
+    <div className="editor-window-content">
+      {!snapshot.documents.length&&<Empty icon={<FileCode2 size={26}/>} title={tr("请选择远程文件")} text={tr("远程文本编辑器")}/>}
+      {snapshot.documents.map(doc=>{
+        const value=drafts[doc.id]||emptyDraft;
+        return <section key={doc.id} className="editor-window-pane" data-document-id={doc.id} style={{display:active?.id===doc.id?"flex":"none"}}>
+          {value.error&&<ErrorBox message={value.error}/>}
+          {value.file?<div className="editor-window-monaco">
+            <Editor height="100%" path={"inmemory://shell-ex-editor/"+doc.id+"/"+encodeURIComponent(filename(doc.path))}
+              language={doc.plainText?"plaintext":language(doc.path)} value={value.text} theme={theme}
+              onMount={editor=>{
+                editors.current.set(doc.id,editor);
+                editor.onDidChangeCursorPosition(event=>setPositions(old=>({...old,[doc.id]:{line:event.position.lineNumber,column:event.position.column}})));
+              }}
+              onChange={text=>{if(!draftsRef.current[doc.id]?.busy)update(doc.id,d=>({...d,text:text??""}));}}
+              options={{fontSize:14,minimap:{enabled:false},padding:{top:8},lineNumbers:"on",scrollBeyondLastLine:false,automaticLayout:true,wordWrap:wrap?"on":"off",tabSize:2,readOnly:value.busy,renderWhitespace:"selection"}}
+            />
+          </div>:value.error?<Empty icon={<FileCode2 size={24}/>} title={tr("无法读取文件")} text={tr("请检查文件大小、类型和访问权限。")}/>:<div className="empty"><Busy text={tr("读取远程文件…")}/></div>}
+        </section>;
+      })}
+    </div>
+    <footer className="editor-window-status">
+      <span>{notice|| (dirty(draft)?tr("尚未保存"):active?tr("· 冲突检测已启用"):"Shell EX")}</span>
+      <span>{currentPos?tr("行 {0}，列 {1}",currentPos.line,currentPos.column):""}　UTF-8　{draft?.file?bytes(draft.file.size):""}</span>
+    </footer>
+    {copy&&<Modal title={tr("另存远程副本")} subtitle={tr("仅写入不存在的新路径，已有文件不会被覆盖。")} onClose={()=>{if(!drafts[copy.id]?.busy)setCopy(null);}}
+      footer={<><button className="button secondary" onClick={()=>setCopy(null)} disabled={drafts[copy.id]?.busy}>{tr("取消")}</button><button className="button primary" disabled={!copy.path.trim()||drafts[copy.id]?.busy} onClick={()=>void saveCopy()}>{tr("保存新文件")}</button></>}>
+      <Field label={tr("远程路径")}><input autoFocus value={copy.path} onChange={e=>setCopy({...copy,path:e.target.value})}/></Field>
+      {drafts[copy.id]?.error&&<ErrorBox message={drafts[copy.id].error}/>}
+    </Modal>}
+  </div>;
+}

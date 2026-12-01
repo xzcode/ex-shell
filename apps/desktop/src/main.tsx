@@ -1,4 +1,6 @@
 import ReactDOM from "react-dom/client";
+import { lazy, Suspense } from "react";
+const EditorWindow = lazy(() => import("./EditorWindow"));
 import App from "./App";
 import { DetachedMonitor } from "./DetachedMonitor";
 import { api, native } from "./api";
@@ -16,6 +18,10 @@ async function start() {
   const windowId = native ? getCurrentWindow().label : "main";
   const label = native ? getCurrentWebview().label : "main";
   if (label === "monitor") { root.render(<DetachedMonitor/>); return; }
+  if (label === "remote-editor") {
+    root.render(<Suspense fallback={<div className="native-view-loading">Shell EX</div>}><EditorWindow/></Suspense>);
+    return;
+  }
   if (label.startsWith("workspace-view-")) { root.render(<NativeSessionWorkspace/>); return; }
   if (native) {
     const enabled = await api<boolean>("workspace_enabled").catch(() => false);

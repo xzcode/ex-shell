@@ -29,6 +29,7 @@ use std::{
 use tauri::{ipc::Channel, Manager, State};
 use zeroize::Zeroizing;
 
+mod editor_window;
 mod local_download;
 mod monitor_window;
 #[cfg(feature = "native-workbench")]
@@ -40,6 +41,7 @@ struct AppState {
     ssh: Arc<SshManager>,
     pty: Arc<PtyManager>,
     files: FileService,
+    editors: editor_window::EditorState,
     transfers: Arc<TransferManager>,
     monitor: Arc<MonitorService>,
     detached_monitor: monitor_window::DetachedState,
@@ -76,6 +78,7 @@ impl AppState {
                 store.settings()?.transfer_concurrency as usize,
             )),
             files: FileService::new(ssh.clone()),
+            editors: editor_window::EditorState::default(),
             monitor: Arc::new(MonitorService::new(ssh.clone())),
             detached_monitor: monitor_window::DetachedState::default(),
             #[cfg(feature = "native-workbench")]
@@ -1261,6 +1264,15 @@ pub fn run() {
     }
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         workspace_enabled,
+        editor_window::editor_window_enabled,
+        editor_window::editor_window_open,
+        editor_window::editor_window_count,
+        editor_window::editor_window_snapshot,
+        editor_window::editor_window_select,
+        editor_window::editor_window_read,
+        editor_window::editor_window_save,
+        editor_window::editor_window_save_copy,
+        editor_window::editor_window_close,
         hosts_list,
         host_groups_list,
         host_group_change,
@@ -1361,9 +1373,15 @@ pub fn run() {
         .invoke_handler(move |invoke: tauri::ipc::Invoke| {
             let label = invoke.message.webview_ref().label();
             #[cfg(not(feature = "native-workbench"))]
-            let allowed = monitor_window::command_allowed(label, invoke.message.command());
+            let allowed = if label == editor_window::LABEL {
+                editor_window::command_allowed(invoke.message.command())
+            } else {
+                monitor_window::command_allowed(label, invoke.message.command())
+            };
             #[cfg(feature = "native-workbench")]
-            let allowed = if label == monitor_window::LABEL {
+            let allowed = if label == editor_window::LABEL {
+                editor_window::command_allowed(invoke.message.command())
+            } else if label == monitor_window::LABEL {
                 monitor_window::command_allowed(label, invoke.message.command())
             } else {
                 invoke
@@ -1391,6 +1409,15 @@ pub fn run() {
     app.run(|handle, event| {
         if let tauri::RunEvent::WindowEvent { label, event, .. } = &event {
             match event {
+                tauri::WindowEvent::CloseRequested { api, .. }
+                    if label == editor_window::LABEL =>
+                {
+                    api.prevent_close();
+                    handle.state::<AppState>().editors.request_close();
+                }
+                tauri::WindowEvent::Destroyed if label == editor_window::LABEL => {
+                    handle.state::<AppState>().editors.clear();
+                }
                 #[cfg(feature = "native-workbench")]
                 tauri::WindowEvent::CloseRequested { api, .. }
                     if label.starts_with(workspace_windows::WINDOW_PREFIX) =>
@@ -1426,6 +1453,7 @@ pub fn run() {
                     // alive. Use the normal application exit lifecycle.
                     if cfg!(feature = "native-workbench")
                         || handle.get_webview_window(monitor_window::LABEL).is_some()
+                        || handle.get_webview_window(editor_window::LABEL).is_some()
                     {
                         handle.exit(0);
                     }

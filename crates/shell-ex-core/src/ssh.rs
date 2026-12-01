@@ -860,6 +860,11 @@ impl SshManager {
         }
         Ok(session)
     }
+    /// Verify an ordinary live SSH session, not a delegated elevated SFTP context.
+    pub async fn require_ordinary_session(&self, id: &str) -> Result<()> {
+        self.session(id).await.map(|_| ())
+    }
+
     pub async fn exec(&self, id: &str, command: &str) -> Result<ExecOutput> {
         self.exec_with_timeout(id, command, Duration::from_secs(30))
             .await

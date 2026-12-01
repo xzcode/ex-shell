@@ -1,0 +1,10 @@
+# Standalone remote text editor
+
+Reference: the supplied FinalShell screenshot shows a separate editor window, file/search controls and a tab for the opened remote file. Shell EX adopts this organization, not FinalShell's visual assets or local temporary-file scheme.
+
+- Double-click or choose code/plain-text editing on an ordinary remote file to open the native editor window. Reuse one application-wide editor with multiple tabs; canonical path plus live SSH session ID deduplicates a document. A file on a different live session is independent even if its name/path is the same.
+- Reuse Monaco syntax highlighting, undo/redo, selection, find/replace, and all current Shell EX themes. Save, save all, reload and save copy are explicit. Ctrl/Cmd+S saves, Ctrl/Cmd+Shift+S saves all. The native title and tab tooltip expose remote server/path, not a local temporary path.
+- File content stays in memory. Use the existing UTF-8 text limits, atomic remote replacement, expected-version conflict checks and metadata preservation. A remote copy is created only at a missing path and does not change or clear the original draft. No automatic saving.
+- The native editor can access only registered document IDs; it cannot open arbitrary SSH connections or use generic file/terminal/credential commands. Opening validates the ordinary live SSH session; sudo capabilities stay in the existing revocable inline editor. Disconnection does not discard drafts or silently rebind them to a new SSH session. Users can copy text or reconnect and reopen; save fails explicitly if the original session ended.
+- Native close requests are routed to the editor for unsaved-change confirmation. Close only the document IDs shown in that confirmation, keeping any newly opened tab. Hide and reuse the native window after the last tab closes. Main application exit includes the detached editor in its confirmation. Ordinary file-list refresh remains explicit.
+- This feature is independent of the experimental native workbench build flag. Existing browser preview and elevated editor retain the original modal. Native builds, browser regressions and real server saving must pass before release.

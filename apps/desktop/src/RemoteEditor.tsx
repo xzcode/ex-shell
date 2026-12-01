@@ -42,7 +42,7 @@ for (const [id, { editor }] of Object.entries(themePalettes)) {
     },
   });
 }
-function useEditorTheme() {
+export function useEditorTheme() {
   const [theme, setTheme] = useState(() => normalizeThemeId(document.documentElement.dataset.theme));
   useEffect(() => {
     const sync = () => setTheme(normalizeThemeId(document.documentElement.dataset.theme));
@@ -54,7 +54,7 @@ function useEditorTheme() {
   return "shell-ex-" + theme;
 }
 
-function language(path: string) {
+export function language(path: string) {
   const extension = path.split(".").pop()?.toLowerCase() || "";
   return (
     (

@@ -567,6 +567,8 @@ impl NativeWorkspaces {
             return matches!(
                 command,
                 "workspace_enabled"
+                    | "editor_window_enabled"
+                    | "editor_window_count"
                     | "workspace_native_snapshot"
                     | "workspace_native_register"
                     | "workspace_native_layout"
@@ -639,6 +641,12 @@ impl NativeWorkspaces {
         }
         if route.local {
             return false;
+        }
+        if command == "editor_window_enabled" {
+            return true;
+        }
+        if command == "editor_window_open" {
+            return requested == Some(id);
         }
         if command == "sftp_sudo_disable" {
             return requested == Some(id)

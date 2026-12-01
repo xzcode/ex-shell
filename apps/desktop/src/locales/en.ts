@@ -839,5 +839,22 @@ export const en: Readonly<Record<string, string>> = {
   "松开以移动到独立窗口": "Release to move to a separate window",
   "分离到新窗口": "Detach to new window",
   "移动到 {0}": "Move to {0}",
-  "跟随所属工作台当前 SSH 会话 · 独立监控窗口仅查看数据": "Follows the owning workbench's active SSH session · read-only monitoring"
+  "跟随所属工作台当前 SSH 会话 · 独立监控窗口仅查看数据": "Follows the owning workbench's active SSH session · read-only monitoring",
+  "远程文本编辑器": "Remote text editor",
+  "保存全部": "Save all",
+  "另存副本": "Save copy",
+  "另存远程副本": "Save remote copy",
+  "副本已保存，原编辑内容保持不变。": "Copy saved. The original draft is unchanged.",
+  "查找和替换": "Find and replace",
+  "自动换行": "Word wrap",
+  "关闭全部": "Close all",
+  "有未保存的文件修改，关闭将放弃这些修改。": "Closing will discard unsaved file changes.",
+  "文件正在处理，请完成后再关闭。": "Files are being processed. Close after the operations finish.",
+  "请选择远程文件": "Open a remote file",
+  "行 {0}，列 {1}": "Ln {0}, Col {1}",
+  "尚未保存": "Unsaved",
+  "远程会话断开时，编辑内容仍保留在窗口中；重新打开文件需要新的连接。": "Drafts remain in this window if their remote session disconnects. Reopen the file using a new connection.",
+  "退出将关闭所有窗口、终端和隧道，并放弃未保存的编辑、取消传输。": "Exiting closes all windows, terminals and tunnels, discards unsaved edits and cancels transfers.",
+  "搜索": "Search",
+  "文本编辑器": "Text editor"
 };

@@ -900,17 +900,16 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
             for (const timer of timers.current.values()) clearTimeout(timer);
             timers.current.clear();
           };
-          if (
-            !nativeWorkspaceMode && !hasDirtyDrafts() &&
-            !sessionRef.current.some((s) => s.status === "connected")
-          ) {
-            cancelReconnects();
-            return;
-          }
           event.preventDefault();
+          // The detached editor owns drafts in another WebView. Confirm exit
+          // even when the corresponding SSH session has already disconnected.
+          const editorCount = await api<number>("editor_window_count").catch(() => 1);
+          const editorOpen = Number(editorCount) > 0;
+          const needsConfirmation = nativeWorkspaceMode || editorOpen || hasDirtyDrafts()
+            || sessionRef.current.some(s => s.status === "connected");
           if (
-            await confirmAction(
-              nativeWorkspaceMode
+            !needsConfirmation || await confirmAction(
+              nativeWorkspaceMode || editorOpen
                 ? tr("退出将关闭所有窗口、终端和隧道，并放弃未保存的编辑、取消传输。")
                 : hasDirtyDrafts()
                 ? tr("编辑器有未保存的修改。退出会放弃修改，关闭会话并取消传输。")
