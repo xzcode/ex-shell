@@ -11,8 +11,8 @@ name = "shell_ex_desktop"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-# Experimental native workbenches. Keep disabled in ordinary release builds
-# until the platform migration and workbench acceptance gates pass.
+# Production native workbenches; retain a no-default-features compatibility build.
+default = ["native-workbench"]
 native-workbench = ["tauri/unstable"]
 # Test executable only. Never enable this in a signed or production bundle.
 native-workbench-smoke = ["native-workbench", "tauri/custom-protocol"]

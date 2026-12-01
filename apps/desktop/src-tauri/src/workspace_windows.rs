@@ -14,8 +14,8 @@ use std::{
 use tauri::{
     ipc::{Channel, InvokeBody},
     webview::WebviewBuilder,
-    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, State, Webview, WebviewUrl,
-    WebviewWindowBuilder,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, Webview,
+    WebviewUrl, WebviewWindowBuilder,
 };
 
 const MAIN: &str = "main";
@@ -38,6 +38,29 @@ fn windows_in_restore_order(registry: &Registry) -> Vec<String> {
         .flat_map(|(_, group)| group.tabs.iter())
         .filter_map(|id| registry.routes.get(id)?.info.as_ref()?.host_id.clone())
         .collect()
+}
+
+fn detached_position(
+    point: PhysicalPosition<f64>,
+    origin: PhysicalPosition<i32>,
+    area: PhysicalSize<u32>,
+    outer: PhysicalSize<u32>,
+    scale: f64,
+) -> PhysicalPosition<i32> {
+    let x = point.x - 100.0 * scale;
+    let y = point.y - 30.0 * scale;
+    PhysicalPosition::new(
+        x.clamp(
+            origin.x as f64,
+            origin.x as f64 + area.width.saturating_sub(outer.width) as f64,
+        )
+        .round() as i32,
+        y.clamp(
+            origin.y as f64,
+            origin.y as f64 + area.height.saturating_sub(outer.height) as f64,
+        )
+        .round() as i32,
+    )
 }
 
 fn view_label(id: &str) -> String {
@@ -779,7 +802,12 @@ impl NativeWorkspaces {
         }
         Ok(())
     }
-    fn create_window(&self, app: &AppHandle, source: &str) -> Result<String> {
+    fn create_window(
+        &self,
+        app: &AppHandle,
+        source: &str,
+        release: Option<PhysicalPosition<f64>>,
+    ) -> Result<String> {
         let id = format!("{WINDOW_PREFIX}{}", uuid::Uuid::new_v4());
         let title = {
             let mut r = self.lock()?;
@@ -796,36 +824,33 @@ impl NativeWorkspaces {
             .build()
         {
             Ok(window) => {
-                // Native coordinates, including negative multi-display coordinates.
-                // Wayland can reject programmatic placement; creation is still valid.
+                // Use the captured release point, not a later pointer position.
+                // Placement is best effort on compositors that deny it.
                 if let Some(source) = app.get_window(source) {
-                    if let Ok(cursor) = source.cursor_position() {
-                        let mut x = cursor.x - 100.0;
-                        let mut y = cursor.y - 30.0;
-                        if let Ok(monitors) = source.available_monitors() {
-                            if let Some(monitor) = monitors.iter().find(|m| {
-                                let p = m.position();
-                                let s = m.size();
-                                cursor.x >= p.x as f64
-                                    && cursor.x < p.x as f64 + s.width as f64
-                                    && cursor.y >= p.y as f64
-                                    && cursor.y < p.y as f64 + s.height as f64
-                            }) {
-                                let p = monitor.position();
-                                let s = monitor.size();
-                                let w = window.outer_size().map(|v| v.width).unwrap_or(900);
-                                let h = window.outer_size().map(|v| v.height).unwrap_or(600);
-                                x = x.clamp(
-                                    p.x as f64,
-                                    p.x as f64 + s.width.saturating_sub(w) as f64,
-                                );
-                                y = y.clamp(
-                                    p.y as f64,
-                                    p.y as f64 + s.height.saturating_sub(h) as f64,
-                                );
-                            }
+                    if let Some(point) = release.or_else(|| source.cursor_position().ok()) {
+                        let monitor = source
+                            .monitor_from_point(point.x, point.y)
+                            .ok()
+                            .flatten()
+                            .or_else(|| source.current_monitor().ok().flatten());
+                        if let Some(monitor) = monitor {
+                            let work = monitor.work_area();
+                            let scale = monitor.scale_factor();
+                            let current_scale = window.scale_factor().unwrap_or(1.0);
+                            let outer = window.outer_size().unwrap_or(PhysicalSize::new(1200, 800));
+                            let ratio = scale / current_scale.max(0.01);
+                            let expected = PhysicalSize::new(
+                                (outer.width as f64 * ratio).ceil() as u32,
+                                (outer.height as f64 * ratio).ceil() as u32,
+                            );
+                            let (origin, size) = if work.size.width > 0 && work.size.height > 0 {
+                                (work.position, work.size)
+                            } else {
+                                (*monitor.position(), *monitor.size())
+                            };
+                            let position = detached_position(point, origin, size, expected, scale);
+                            let _ = window.set_position(position);
                         }
-                        let _ = window.set_position(PhysicalPosition::new(x as i32, y as i32));
                     }
                 }
                 Ok(id)
@@ -910,6 +935,9 @@ impl NativeWorkspaces {
             let (Ok(origin), Ok(scale)) = (target.inner_position(), target.scale_factor()) else {
                 continue;
             };
+            if !scale.is_finite() || scale <= 0.0 {
+                continue;
+            }
             let x = (point.x - origin.x as f64) / scale;
             let y = (point.y - origin.y as f64) / scale;
             if layout.strip.contains(x, y) {
@@ -1359,7 +1387,7 @@ pub async fn workspace_native_move(
     let (target, before, created) = match (target, hit) {
         (Some(target), _) if target != "new" => (target, before, false),
         (None, Some((target, before))) => (target, before, false),
-        _ => (coordinator.create_window(&app, source)?, None, true),
+        _ => (coordinator.create_window(&app, source, physical)?, None, true),
     };
     let result = coordinator.move_one(&app, source, &session_id, &target, before.as_deref());
     if result.is_err() && created {
@@ -1682,6 +1710,43 @@ mod tests {
         assert!(group.view_area("b").is_some());
         group.remove("a");
         assert!(group.secondary().is_none());
+    }
+
+    #[test]
+    fn detached_window_respects_negative_monitor_origin_work_area_and_scale() {
+        let origin = PhysicalPosition::new(-2560, 40);
+        let area = PhysicalSize::new(2560, 1400);
+        let outer = PhysicalSize::new(1800, 1200);
+        assert_eq!(
+            detached_position(
+                PhysicalPosition::new(-20.0, 1400.0),
+                origin,
+                area,
+                outer,
+                1.5
+            ),
+            PhysicalPosition::new(-1800, 240)
+        );
+        assert_eq!(
+            detached_position(
+                PhysicalPosition::new(-2500.0, 45.0),
+                origin,
+                area,
+                outer,
+                1.5
+            ),
+            origin
+        );
+        assert_eq!(
+            detached_position(
+                PhysicalPosition::new(-20.0, 1400.0),
+                origin,
+                area,
+                PhysicalSize::new(3000, 2000),
+                2.0
+            ),
+            origin
+        );
     }
 
     #[test]

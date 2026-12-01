@@ -4,7 +4,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A cross-platform SSH desktop workbench for managing servers, terminals, remote files, transfers and system monitoring in one window.
+A cross-platform SSH desktop workbench for managing servers, terminals, remote files, transfers and system monitoring in independent, movable workbench windows.
 
 Built with **Tauri 2 · Rust / Tokio · React / TypeScript · xterm.js · Monaco**.
 
@@ -18,7 +18,7 @@ Install the [latest stable release](https://github.com/xzcode/shell-ex/releases/
 | Windows (x64) | `.exe` (NSIS) |
 | Linux (x64) | `.deb` |
 
-The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.20 release notes](docs/releases/v0.4.20.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
+The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.21 release notes](docs/releases/v0.4.21.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
 
 ## Preview
 
@@ -31,10 +31,10 @@ Historical v0.2.0 browser preview (disconnected, using TEST-NET example hosts). 
 | Area | Capabilities |
 | --- | --- |
 | Host management | Table-based connection manager overlay, sorting, adjustable columns, multiple independent sessions per connection with retained file, monitor and Docker views, custom groups (including empty groups), favorites, search, duplicate/edit connections, SSH config import preview and encrypted migration |
-| Terminal | SSH password, private key, SSH agent and interactive authentication; local PTY; multiple tabs, horizontal/vertical splits, search, reconnect, fonts, themes and background image; terminal context menu |
+| Terminal | SSH password, private key, SSH agent and interactive authentication; local PTY; multiple tabs, native tear-off/docking, horizontal/vertical splits, search, reconnect, fonts, themes and background image; terminal context menu |
 | Remote files | Bottom docked dual-pane SFTP browser, lazy directory tree, sortable/resizable columns, file metadata, multi-selection, creation, rename, permissions and drag-and-drop upload, explicit sudo file mode (passwordless or password-authorized), elevated archive downloads |
 | Transfers | Upload/download, directory planning, overwrite policies, bounded concurrency, progress, pause/resume/cancel and SHA-256 verification |
-| Editor | Monaco, UTF-8 text, syntax highlighting, find/replace, conflict detection, atomic replacement and Save As |
+| Editor | Standalone multi-tab Monaco editor, UTF-8 text, syntax highlighting, find/replace, version-aware saves, save all, exclusive copies and scoped SFTP refresh |
 | Monitoring | Full-height left-side dockable/detachable Linux monitor; CPU, memory, swap, load, kernel, network throughput, unique local/shared filesystems with explicit remaining available capacity, disk throughput, IOPS, utilization, latency, queue depth; sortable/searchable process list and CPU/RSS rankings |
 | Networking | SOCKS5, HTTP CONNECT, jump hosts, local/remote/dynamic SSH forwarding |
 | Operations | Compact quick commands; Docker containers, images, logs, start/stop/restart; explicit process signal actions in the main workspace |

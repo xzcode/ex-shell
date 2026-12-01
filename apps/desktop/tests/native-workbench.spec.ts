@@ -81,6 +81,7 @@ test("native session renderer keeps ordinary file state and one terminal subscri
           case "editor_window_enabled":return true;
           case "editor_window_open":return null;
           case "plugin:dialog|ask":return true;
+          case "plugin:dialog|message":return "确认";
           case "sftp_sudo_enable":return "sudo-fixture";
           case "sftp_sudo_disable":return null;
           case "file_read":return {path:args.path,text:sudoText,version:sudoVersion,size:sudoText.length};

@@ -67,7 +67,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
           .map(el => ({id: el.dataset.sessionTabId!, area: area(el)})),
         blocked: !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay, .palette"),
       };
-      const signature = JSON.stringify(layout);
+      const signature = JSON.stringify({layout, scale: window.devicePixelRatio});
       if (signature === last) return;
       busy = true;
       try {
@@ -90,12 +90,21 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
     if (strip) observer.observe(strip);
     const mutations = new MutationObserver(schedule);
     mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+    let density = matchMedia("(resolution: " + window.devicePixelRatio + "dppx)");
+    function densityChanged() {
+      density.removeEventListener("change", densityChanged);
+      density = matchMedia("(resolution: " + window.devicePixelRatio + "dppx)");
+      density.addEventListener("change", densityChanged);
+      schedule();
+    }
+    density.addEventListener("change", densityChanged);
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
     schedule();
     return () => {
       disposed = true; cancelAnimationFrame(scheduled);
       observer.disconnect(); mutations.disconnect();
+      density.removeEventListener("change", densityChanged);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
