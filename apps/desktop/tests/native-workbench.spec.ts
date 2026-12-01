@@ -61,6 +61,7 @@ test("native session renderer keeps ordinary file state and one terminal subscri
     const session={id:"fixture-remote",hostId:"host",name:"Remote fixture",local:false,status:"connected",connectedAt:1};
     let context:any={session,active:true,visible:true,terminalOnly:false,split:"none",secondaryId:null,monitorDetached:false,windowId:"main",settings:{theme:"gray",monitorInterval:3,fontSize:13,fontFamily:"monospace",scrollback:10000},workspace:{}};
     let callbacks=0,subscriptions=0,files=0;
+    let releaseHome: (()=>void) | undefined;
     const requests:Array<{command:string;args:any}>=[];
     Object.defineProperty(window,"isTauri",{value:true});
     Object.defineProperty(window,"__TAURI_INTERNALS__",{value:{
@@ -71,7 +72,10 @@ test("native session renderer keeps ordinary file state and one terminal subscri
         switch(command){
           case "workspace_native_context": return context;
           case "workspace_native_subscribe": subscriptions++;return null;
-          case "sftp_realpath": files++;return args.path==="."?"/app":args.path;
+          case "sftp_realpath":
+            files++;
+            if(args.path===".") return new Promise<string>(resolve=>{releaseHome=()=>resolve("/app");});
+            return args.path;
           case "sftp_list": {
             files++;
             const entry={name:"logs",path:"/app/logs",isDir:true,isSymlink:false,size:0,modified:100,permissions:493};
@@ -86,15 +90,22 @@ test("native session renderer keeps ordinary file state and one terminal subscri
         }
       }
     }});
-    Object.defineProperty(window,"__nativeViewFixture",{value:{change:(patch:any)=>{context={...context,...patch};},files:()=>files,subscriptions:()=>subscriptions,requests:()=>requests}});
+    Object.defineProperty(window,"__nativeViewFixture",{value:{change:(patch:any)=>{context={...context,...patch};},files:()=>files,subscriptions:()=>subscriptions,requests:()=>requests,homePending:()=>!!releaseHome,releaseHome:()=>{releaseHome?.();releaseHome=undefined;}}});
   });
   await page.setViewportSize({width:1500,height:930});
   await page.goto("/");
   const root=page.locator(".native-session-view");
   await expect(root).toHaveAttribute("data-window-id","main");
   const path=page.getByRole("textbox",{name:"远程目录"});
+  await expect.poll(()=>page.evaluate(()=>(window as any).__nativeViewFixture.homePending())).toBe(true);
+  // An old home-directory canonicalization is still in flight. Submitting a
+  // new directory must not let its delayed response override the navigation.
   await path.fill("/app/logs");await path.press("Enter");
+  await expect(page.locator(".file-panel")).toHaveAttribute("data-loaded-path","/app/logs");
   await expect(page.locator(".file-list tbody")).toContainText("example.log");
+  await page.evaluate(()=>(window as any).__nativeViewFixture.releaseHome());
+  await expect(path).toHaveValue("/app/logs");
+  await expect(page.locator(".file-panel")).toHaveAttribute("data-loaded-path","/app/logs");
   await expect(page.locator(".folder-tree-loading")).toHaveCount(0);
   await expect(page.locator(".monitor-panel")).toContainText("12.0%");
   await page.locator(".monitor-panel").getByRole("button",{name:"暂停监控",exact:true}).click();

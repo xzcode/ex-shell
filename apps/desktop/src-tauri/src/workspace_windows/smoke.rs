@@ -63,7 +63,7 @@ async fn dom(view: &Webview, predicate: &str) -> std::result::Result<(), String>
             Err(error) => error,
         };
         if Instant::now() >= deadline {
-            let page = evaluate(view, "({url:location.href,title:document.title,body:document.body?.innerText?.slice(0,600)})").await;
+            let page = evaluate(view, "({url:location.href,title:document.title,body:document.body?.innerText?.slice(0,600),filePath:document.querySelector('.path-form input')?.value,loadedPath:document.querySelector('.file-panel')?.dataset.loadedPath,currentPath:document.querySelector('.file-panel')?.dataset.currentPath,fileBusy:document.querySelector('.file-panel')?.getAttribute('aria-busy'),fileText:document.querySelector('.file-panel')?.innerText?.slice(0,1400),treePending:document.querySelectorAll('.folder-tree-loading').length})").await;
             return Err(format!(
                 "DOM predicate failed in {}: {predicate}; {diagnostic}; {page:?}",
                 view.label()

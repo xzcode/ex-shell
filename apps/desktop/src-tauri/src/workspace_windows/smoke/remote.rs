@@ -98,6 +98,8 @@ async fn navigate(
     path: &std::path::Path,
     file: &str,
 ) -> std::result::Result<(), String> {
+    // A mounted input is not evidence that the initial SFTP request finished.
+    dom(view, "!!document.querySelector('.file-panel[data-loaded-path]') && document.querySelector('.file-panel')?.getAttribute('aria-busy')==='false'").await?;
     let path = serde_json::to_string(&path.to_string_lossy()).map_err(|e| e.to_string())?;
     view.eval(format!("(()=>{{const input=document.querySelector('.path-form input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,{path});input.dispatchEvent(new Event('input',{{bubbles:true}}));}})()"))
         .map_err(|e| e.to_string())?;
@@ -109,11 +111,11 @@ async fn navigate(
     view.eval("document.querySelector('.path-form')?.requestSubmit()")
         .map_err(|e| e.to_string())?;
     let file = serde_json::to_string(file).map_err(|e| e.to_string())?;
-    dom(view, &format!("document.querySelector('.file-list tbody')?.innerText.includes({file})===true && !document.querySelector('.folder-tree-loading')")).await
+    dom(view, &format!("document.querySelector('.file-panel')?.dataset.loadedPath==={path} && document.querySelector('.file-list tbody')?.innerText.includes({file})===true && !document.querySelector('.folder-tree-loading')")).await
 }
 
 async fn freeze_monitor(view: &Webview) -> std::result::Result<serde_json::Value, String> {
-    dom(view, "!!document.querySelector('[data-chart=cpu] polyline') && document.querySelector('.monitor-uptime')?.innerText!=='—'").await?;
+    dom(view, "!!document.querySelector('[data-chart=cpu] polyline')?.getAttribute('points') && document.querySelector('.monitor-uptime')?.innerText!=='—'").await?;
     view.eval("Array.from(document.querySelectorAll('.monitor-panel button')).find(b=>/Pause monitoring|暂停监控/.test(b.title))?.click()")
         .map_err(|e| e.to_string())?;
     dom(view, "Array.from(document.querySelectorAll('.monitor-panel button')).some(b=>/Resume monitoring|恢复监控/.test(b.title))").await?;

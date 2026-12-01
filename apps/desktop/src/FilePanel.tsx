@@ -93,6 +93,7 @@ export function FilePanel({
   const [path, setPath] = useState(".");
   const [inputPath, setInputPath] = useState(".");
   const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [loadedPath, setLoadedPath] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -211,6 +212,7 @@ export function FilePanel({
       // Never cache or expose a revoked root directory as ordinary data.
       request.current++;
       setEntries([]);
+      setLoadedPath(null);
       setSelected(new Set());
       setError("");
       setPath(".");
@@ -243,6 +245,7 @@ export function FilePanel({
     }
     request.current++;
     setEntries([]);
+    setLoadedPath(null);
     setSelected(new Set());
     setError("");
     setMenu(null);
@@ -281,6 +284,7 @@ export function FilePanel({
         if (owner.current !== ownerId || !mounted.current) return;
         request.current++;
         setEntries([]);
+        setLoadedPath(null);
         setSelected(new Set());
         setError("");
         setMenu(null);
@@ -315,8 +319,13 @@ export function FilePanel({
       const canonical = await api<string>("sftp_realpath", { sessionId: remote.id, path });
       if (serial !== request.current) return;
       if (canonical !== path) {
+        setEntries([]);
+        setLoadedPath(null);
+        setSelected(new Set());
         setPath(canonical);
-        setInputPath(canonical);
+        // Do not overwrite a new, unsubmitted address while resolving the
+        // previous address. A submitted navigation invalidates this request.
+        setInputPath(current => current === path ? canonical : current);
         return;
       }
       const list = await api<FileEntry[]>("sftp_list", {
@@ -325,6 +334,7 @@ export function FilePanel({
       });
       if (serial !== request.current) return;
       setEntries(list);
+      setLoadedPath(path);
       setSelected(new Set());
     } catch (e) {
       if (serial === request.current) setError(errorText(e));
@@ -336,6 +346,7 @@ export function FilePanel({
     setPath(".");
     setInputPath(".");
     setEntries([]);
+    setLoadedPath(null);
     setSelected(new Set());
     setEditing(null);
     setMenu(null);
@@ -353,9 +364,20 @@ export function FilePanel({
     };
   }, [activated, load]);
   function navigate(next: string) {
+    const destination = next || ".";
     setMenu(null);
-    setPath(next || ".");
-    setInputPath(next || ".");
+    if (destination !== path) {
+      // Invalidate before React's next effect cleanup. An older realpath/list
+      // response may already be queued while the user submits a new address.
+      request.current++;
+      setEntries([]);
+      setLoadedPath(null);
+      setSelected(new Set());
+      setError("");
+      setLoading(true);
+      setPath(destination);
+    }
+    setInputPath(destination);
   }
   useEffect(() => {
     setMenu(null);
@@ -698,7 +720,8 @@ export function FilePanel({
     setValue(kind === "rename" ? entry!.name : kind === "chmod" ? ((entry!.permissions || 0) & 0o7777).toString(8) : "");
   }
   return (
-    <div className="file-panel" ref={panel}>
+    <div className="file-panel" ref={panel} data-current-path={path}
+      data-loaded-path={loadedPath ?? undefined} aria-busy={loading}>
       <div className="panel-toolbar">
         <IconButton title={tr("上一级")} onClick={() => navigate(parentPath(path))}>
           <ArrowUp size={15} />
@@ -710,12 +733,16 @@ export function FilePanel({
           className="path-form"
           onSubmit={(e) => {
             e.preventDefault();
-            navigate(inputPath);
+            // Submit the actual input value, including native WebView/IME
+            // edits that may not yet have propagated to controlled state.
+            const submitted = new FormData(e.currentTarget).get("remotePath");
+            navigate(typeof submitted === "string" ? submitted : inputPath);
           }}
         >
           <Folder size={14} />
           <input
             aria-label={tr("远程目录")}
+            name="remotePath"
             value={inputPath}
             onChange={(e) => setInputPath(e.target.value)}
           />
