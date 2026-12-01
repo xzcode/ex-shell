@@ -48,19 +48,27 @@ async fn prepare(app: &AppHandle) -> std::result::Result<PathBuf, String> {
         notes: String::new(),
     };
     let key = state.ssh.probe(&host).await.map_err(|e| e.to_string())?;
-    state.store.save_host(host.clone()).map_err(|e| e.to_string())?;
-    state.store.trust(&host, &key.algorithm, &key.fingerprint, false)
+    state
+        .store
+        .save_host(host.clone())
+        .map_err(|e| e.to_string())?;
+    state
+        .store
+        .trust(&host, &key.algorithm, &key.fingerprint, false)
         .map_err(|e| e.to_string())?;
     Ok(directory)
 }
 
-async fn open_remote(
-    app: &AppHandle,
-    shell: &Webview,
-) -> std::result::Result<String, String> {
+async fn open_remote(app: &AppHandle, shell: &Webview) -> std::result::Result<String, String> {
     let state = app.state::<AppState>();
-    let before = state.workbenches.snapshot(shell.label()).map_err(|e| e.to_string())?.sessions.len();
-    shell.eval("document.querySelector('.manage-hosts-button')?.click()")
+    let before = state
+        .workbenches
+        .snapshot(shell.label())
+        .map_err(|e| e.to_string())?
+        .sessions
+        .len();
+    shell
+        .eval("document.querySelector('.manage-hosts-button')?.click()")
         .map_err(|e| e.to_string())?;
     let selector = format!("[data-host-id=\"{FIXTURE_HOST}\"]");
     let selector = serde_json::to_string(&selector).map_err(|e| e.to_string())?;
@@ -68,10 +76,18 @@ async fn open_remote(
     shell.eval(format!("document.querySelector({selector})?.dispatchEvent(new MouseEvent('dblclick',{{bubbles:true}}))"))
         .map_err(|e| e.to_string())?;
     let id = until("native SSH registration", || {
-        let snapshot = state.workbenches.snapshot(shell.label()).map_err(|e| e.to_string())?;
-        Ok((snapshot.sessions.len() == before + 1).then_some(snapshot.active_id).flatten())
-    }).await?;
-    let view = app.get_webview(&view_label(&id)).ok_or("SSH workspace is missing")?;
+        let snapshot = state
+            .workbenches
+            .snapshot(shell.label())
+            .map_err(|e| e.to_string())?;
+        Ok((snapshot.sessions.len() == before + 1)
+            .then_some(snapshot.active_id)
+            .flatten())
+    })
+    .await?;
+    let view = app
+        .get_webview(&view_label(&id))
+        .ok_or("SSH workspace is missing")?;
     dom(&view, "!!document.querySelector('.native-session-view[data-session-active=true] .xterm-rows') && !!document.querySelector('.path-form input')").await?;
     println!("Opened actual isolated SSH session {id}");
     Ok(id)
@@ -85,8 +101,13 @@ async fn navigate(
     let path = serde_json::to_string(&path.to_string_lossy()).map_err(|e| e.to_string())?;
     view.eval(format!("(()=>{{const input=document.querySelector('.path-form input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,{path});input.dispatchEvent(new Event('input',{{bubbles:true}}));}})()"))
         .map_err(|e| e.to_string())?;
-    dom(view, &format!("document.querySelector('.path-form input')?.value==={path}")).await?;
-    view.eval("document.querySelector('.path-form')?.requestSubmit()").map_err(|e| e.to_string())?;
+    dom(
+        view,
+        &format!("document.querySelector('.path-form input')?.value==={path}"),
+    )
+    .await?;
+    view.eval("document.querySelector('.path-form')?.requestSubmit()")
+        .map_err(|e| e.to_string())?;
     let file = serde_json::to_string(file).map_err(|e| e.to_string())?;
     dom(view, &format!("document.querySelector('.file-list tbody')?.innerText.includes({file})===true && !document.querySelector('.folder-tree-loading')")).await
 }
@@ -96,7 +117,11 @@ async fn freeze_monitor(view: &Webview) -> std::result::Result<serde_json::Value
     view.eval("Array.from(document.querySelectorAll('.monitor-panel button')).find(b=>/Pause monitoring|暂停监控/.test(b.title))?.click()")
         .map_err(|e| e.to_string())?;
     dom(view, "Array.from(document.querySelectorAll('.monitor-panel button')).some(b=>/Resume monitoring|恢复监控/.test(b.title))").await?;
-    evaluate(view, "document.querySelector('[data-chart=cpu] polyline')?.getAttribute('points')").await
+    evaluate(
+        view,
+        "document.querySelector('[data-chart=cpu] polyline')?.getAttribute('points')",
+    )
+    .await
 }
 
 async fn physical_point(
@@ -126,18 +151,39 @@ async fn drag(
     tokio::time::sleep(Duration::from_millis(300)).await;
     let result = tokio::task::spawn_blocking(move || {
         let mut command = std::process::Command::new("xdotool");
-        command.args(["mousemove", &from.x.to_string(), &from.y.to_string(),
-            "sleep", "0.15", "mousedown", "1", "sleep", "0.15"]);
+        command.args([
+            "mousemove",
+            &from.x.to_string(),
+            &from.y.to_string(),
+            "sleep",
+            "0.15",
+            "mousedown",
+            "1",
+            "sleep",
+            "0.15",
+        ]);
         for step in 1..=16 {
             let x = from.x + (to.x - from.x) * step / 16;
             let y = from.y + (to.y - from.y) * step / 16;
-            command.args(["mousemove", &x.to_string(), &y.to_string(), "sleep", "0.035"]);
+            command.args([
+                "mousemove",
+                &x.to_string(),
+                &y.to_string(),
+                "sleep",
+                "0.035",
+            ]);
         }
         command.args(["sleep", "0.2", "mouseup", "1"]);
         command.output()
-    }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
     if !result.status.success() {
-        return Err(format!("X11 pointer drag failed: {}", String::from_utf8_lossy(&result.stderr)));
+        return Err(format!(
+            "X11 pointer drag failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        ));
     }
     Ok(())
 }
@@ -151,34 +197,72 @@ pub(super) async fn exercise(app: &AppHandle, main: &Webview) -> std::result::Re
     until("leave local split", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
         Ok((r.groups[MAIN].split == SplitMode::None).then_some(()))
-    }).await?;
-    main.window().set_position(PhysicalPosition::new(25, 40)).map_err(|e| e.to_string())?;
+    })
+    .await?;
+    main.window()
+        .set_position(PhysicalPosition::new(25, 40))
+        .map_err(|e| e.to_string())?;
     let first = open_remote(app, main).await?;
-    let first_view = app.get_webview(&view_label(&first)).ok_or("First remote view missing")?;
+    let first_view = app
+        .get_webview(&view_label(&first))
+        .ok_or("First remote view missing")?;
     navigate(&first_view, &root.join("one"), "first-fixture.txt").await?;
     let second = open_remote(app, main).await?;
-    let view = app.get_webview(&view_label(&second)).ok_or("Second remote view missing")?;
+    let view = app
+        .get_webview(&view_label(&second))
+        .ok_or("Second remote view missing")?;
     navigate(&view, &root.join("two"), "second-fixture.txt").await?;
     let curve = freeze_monitor(&view).await?;
     echo_marker_for(&view, &second, "REMOTE_BEFORE", false).await?;
-    let boot = evaluate(&view, "window.__shellExSmokeBoot=String(Math.random()); window.__shellExSmokeBoot").await?;
+    let boot = evaluate(
+        &view,
+        "window.__shellExSmokeBoot=String(Math.random()); window.__shellExSmokeBoot",
+    )
+    .await?;
     let tab = format!("[data-session-tab-id=\"{second}\"]");
-    dom(main, &format!("!!document.querySelector({}) && !document.querySelector('.modal-scrim')", serde_json::to_string(&tab).unwrap())).await?;
+    dom(
+        main,
+        &format!(
+            "!!document.querySelector({}) && !document.querySelector('.modal-scrim')",
+            serde_json::to_string(&tab).unwrap()
+        ),
+    )
+    .await?;
     let from = physical_point(main, &tab, 0.5, 0.5).await?;
     let to = PhysicalPosition::new(from.x, from.y + 160);
     drag(main, from, to).await?;
     let target = until("physical remote tab tear-off", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
-        Ok(r.routes.get(&second).filter(|route| route.window != MAIN).map(|route| route.window.clone()))
-    }).await?;
+        Ok(r.routes
+            .get(&second)
+            .filter(|route| route.window != MAIN)
+            .map(|route| route.window.clone()))
+    })
+    .await?;
     let shell = app.get_webview(&target).ok_or("Remote workbench missing")?;
-    dom(&view, &format!("document.querySelector('.native-session-view')?.dataset.windowId==={}", serde_json::to_string(&target).unwrap())).await?;
-    shell.window().set_position(PhysicalPosition::new(1600, 40)).map_err(|e| e.to_string())?;
+    dom(
+        &view,
+        &format!(
+            "document.querySelector('.native-session-view')?.dataset.windowId==={}",
+            serde_json::to_string(&target).unwrap()
+        ),
+    )
+    .await?;
+    shell
+        .window()
+        .set_position(PhysicalPosition::new(1600, 40))
+        .map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let path = serde_json::to_string(&root.join("two").to_string_lossy()).map_err(|e| e.to_string())?;
+    let path =
+        serde_json::to_string(&root.join("two").to_string_lossy()).map_err(|e| e.to_string())?;
     dom(&view, &format!("document.querySelector('.path-form input')?.value==={path} && document.querySelector('.file-list tbody')?.innerText.includes('second-fixture.txt')===true")).await?;
     if evaluate(&view, "window.__shellExSmokeBoot").await? != boot
-        || evaluate(&view, "document.querySelector('[data-chart=cpu] polyline')?.getAttribute('points')").await? != curve
+        || evaluate(
+            &view,
+            "document.querySelector('[data-chart=cpu] polyline')?.getAttribute('points')",
+        )
+        .await?
+            != curve
     {
         return Err("Physical tear-off lost the remote renderer or cached monitor".into());
     }
@@ -194,11 +278,22 @@ pub(super) async fn exercise(app: &AppHandle, main: &Webview) -> std::result::Re
     until("physical remote tab docking", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
         let tabs = &r.groups[MAIN].tabs;
-        let inserted = tabs.windows(2).any(|pair| pair[0] == second && pair[1] == first);
-        Ok((inserted && !r.groups.contains_key(&target)
-            && r.routes.get(&second).is_some_and(|route| route.window == MAIN && !route.failed)).then_some(()))
-    }).await?;
-    dom(&view, "document.querySelector('.native-session-view')?.dataset.windowId==='main'").await?;
+        let inserted = tabs
+            .windows(2)
+            .any(|pair| pair[0] == second && pair[1] == first);
+        Ok((inserted
+            && !r.groups.contains_key(&target)
+            && r.routes
+                .get(&second)
+                .is_some_and(|route| route.window == MAIN && !route.failed))
+        .then_some(()))
+    })
+    .await?;
+    dom(
+        &view,
+        "document.querySelector('.native-session-view')?.dataset.windowId==='main'",
+    )
+    .await?;
     if evaluate(&view, "window.__shellExSmokeBoot").await? != boot {
         return Err("Physical docking reloaded the remote renderer".into());
     }

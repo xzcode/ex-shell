@@ -112,7 +112,13 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
                 .routes
                 .iter()
                 .map(|(id, route)| {
-                    (id, &route.window, route.bound, route.failed, route.info.is_some())
+                    (
+                        id,
+                        &route.window,
+                        route.bound,
+                        route.failed,
+                        route.info.is_some(),
+                    )
                 })
                 .collect();
             return Err(format!(
@@ -295,7 +301,9 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
             return Err("Unexpected reconnect, duplicate or failed terminal delivery".into());
         }
     }
-    println!("LOCAL_WORKBENCH_SMOKE_OK: actual local terminals, window ownership, dock, close and split");
+    println!(
+        "LOCAL_WORKBENCH_SMOKE_OK: actual local terminals, window ownership, dock, close and split"
+    );
     #[cfg(target_os = "linux")]
     if std::env::var("SHELL_EX_NATIVE_SMOKE_REMOTE").as_deref() == Ok("1") {
         remote::exercise(app, &main).await?;
