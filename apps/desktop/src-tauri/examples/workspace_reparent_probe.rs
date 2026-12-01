@@ -193,8 +193,15 @@ fn main() {
     // Use the exact production asset pipeline. The test-only HTML and JS
     // are copied into frontendDist before compiling this example.
     let mut context = tauri::generate_context!();
-    context.config_mut().app.windows.clear();
+    // Keep one initial window alive so that Windows cannot exit its event
+    // loop before the async fixture creates its two actual test windows.
+    // The hidden bootstrap is a static test-only page, not the product UI.
+    for window in &mut context.config_mut().app.windows {
+        window.visible = false;
+        window.url = WebviewUrl::App("workspace-probe-bootstrap.html".into());
+    }
     context.config_mut().identifier = "com.xzcode.shell-ex.workspace-probe".into();
+    println!("Starting isolated native migration application");
     tauri::Builder::default()
         .manage(ProbeState::default())
         .invoke_handler(tauri::generate_handler![probe_ping, probe_subscribe])

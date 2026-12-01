@@ -12,7 +12,8 @@ source = root / "apps/desktop/src-tauri/probe-web"
 dist = root / "apps/desktop/dist"
 if not (dist / "index.html").is_file():
     raise SystemExit("Build the desktop frontend first")
-shutil.copyfile(source / "workspace-probe.html", dist / "workspace-probe.html")
+for name in ("workspace-probe.html", "workspace-probe-bootstrap.html"):
+    shutil.copyfile(source / name, dist / name)
 # Use the installed desktop dependency rather than runtime-injected globals.
 # Vite installs esbuild in this same locked npm dependency tree.
 subprocess.run(

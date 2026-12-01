@@ -61,8 +61,5 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $p = Start-Process -FilePath "target/debug/examples/workspace_reparent_probe.exe" -RedirectStandardOutput "probe.log" -RedirectStandardError "probe-error.log" -PassThru
-          if (-not $p.WaitForExit(110000)) { $p.Kill(); throw "Native probe timed out" }
-          Get-Content probe.log,probe-error.log
-          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
-          if (-not (Select-String -Path probe.log -Pattern WORKSPACE_REPARENT_OK)) { exit 1 }
+          $env:RUST_BACKTRACE = '1'
+          python -c "import subprocess,sys; p=subprocess.run(['target/debug/examples/workspace_reparent_probe.exe'],timeout=110,stdout=subprocess.PIPE,stderr=subprocess.STDOUT); open('probe.log','wb').write(p.stdout); print(p.stdout.decode('utf-8','replace'),flush=True); print('Native probe exit:',p.returncode,hex(p.returncode & 0xffffffff),flush=True); sys.exit(0 if p.returncode==0 and b'WORKSPACE_REPARENT_OK' in p.stdout else 1)"

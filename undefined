@@ -1,0 +1,4 @@
+undefined
+## Windows process startup diagnostic
+
+At f6d6391 the Linux and macOS independent migration runs passed all eight moves; Windows exited immediately before any fixture logging. The precise reason has not been established. Keep an initial hidden static bootstrap window in the isolated application while asynchronously creating test windows, rather than starting with an empty native window list. Capture the Windows process output and numeric/hexadecimal return code via a bounded subprocess run. The actual product uses its own main window and its separate lifecycle test; this experiment is not a substitute for that test.
