@@ -18,7 +18,7 @@ Install the [latest stable release](https://github.com/xzcode/shell-ex/releases/
 | Windows (x64) | `.exe` (NSIS) |
 | Linux (x64) | `.deb` |
 
-The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.21 release notes](docs/releases/v0.4.21.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
+The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.22 release notes](docs/releases/v0.4.22.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
 
 ## Preview
 
@@ -42,6 +42,8 @@ Historical v0.2.0 browser preview (disconnected, using TEST-NET example hosts). 
 | Local data | SQLite connection settings, built-in AES-256-GCM credential storage by default without a master password, legacy vault compatibility, encrypted backups and workspace restoration |
 
 No product login, dedicated backend or monitoring agent is required. Configuration is stored locally; the app does not include telemetry or automatic configuration uploads. The default local credential store is designed for convenience, not protection against an attacker with access to your device and application files.
+
+The centered welcome workspace provides connection management, SSH configuration import, recent hosts and feature shortcuts. Opening a remote connection immediately creates a pending tab; connection errors stay in that tab with retry, edit and close actions. Detached workbenches also provide an explicit Merge back to main window action.
 
 ## Getting started
 

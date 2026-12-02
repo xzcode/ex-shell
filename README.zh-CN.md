@@ -18,7 +18,7 @@
 | Windows（x64） | `.exe`（NSIS） |
 | Linux（x64） | `.deb` |
 
-发行页面提供各平台安装包的 SHA-256 校验值及构建来源。参见 [全部版本](https://github.com/xzcode/shell-ex/releases) 和 [v0.4.21 版本说明](docs/releases/v0.4.21.md)。macOS 采用 ad-hoc 签名，未经过 Apple 公证；Windows 可能提示无法识别发布者。Linux 安装包面向兼容的 Debian 系发行版。
+发行页面提供各平台安装包的 SHA-256 校验值及构建来源。参见 [全部版本](https://github.com/xzcode/shell-ex/releases) 和 [v0.4.22 版本说明](docs/releases/v0.4.22.md)。macOS 采用 ad-hoc 签名，未经过 Apple 公证；Windows 可能提示无法识别发布者。Linux 安装包面向兼容的 Debian 系发行版。
 
 ## 界面预览
 
@@ -42,6 +42,8 @@
 | 本地数据 | SQLite 连接配置、默认内置 AES-256-GCM 凭据加密（无须主密码）、旧版密码库兼容、加密备份、工作区恢复 |
 
 不需要登录产品账号、部署专用后端或安装监控 Agent。配置保存在本地，不包含遥测或自动上传配置。默认凭据加密方式侧重使用便利性，不能抵御已能访问设备和应用文件的攻击者。
+
+欢迎工作台提供居中的连接管理入口、SSH 配置导入、最近连接及功能简介。发起 SSH 连接后立即创建待连接标签；失败时保留原标签，支持重连、编辑配置和关闭。独立工作台提供明确的“合并回主窗口”操作。
 
 ## 快速开始
 
