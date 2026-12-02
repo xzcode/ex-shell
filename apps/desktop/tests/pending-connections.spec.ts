@@ -64,6 +64,7 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
   await expect(page.locator(".welcome-screen")).toBeVisible();
   await expect(page.locator(".welcome-logo")).toHaveAttribute("src","/ex-brand.png");
   await expect(page.locator(".brand-mark")).toHaveAttribute("src","/ex-brand.png");
+  await expect.poll(()=>page.locator(".brand-mark").evaluate((image:HTMLImageElement)=>image.complete&&image.naturalWidth>0)).toBe(true);
   await expect(page.locator(".welcome-logo")).toBeVisible();
   await expect(page.locator(".welcome-features>div")).toHaveCount(3);
   const dialog=page.getByRole("dialog",{name:"连接管理",exact:true});

@@ -2,7 +2,6 @@ import { tr, useLocale } from "./i18n";
 import type { MonitorWindowContext } from "./DetachedMonitor";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   Server,
   TerminalSquare,
@@ -235,8 +234,9 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   const sessionSequence = useRef(new Map<string, number>());
   const active = sessions.find((s) => s.id === activeId) || null;
   const orderedSessions = reconcileTabIds(tabOrder, sessions.map(s => s.id)).map(id => sessions.find(s => s.id === id)!);
-  const activeAttempt=attempts.find(attempt=>attempt.id===selectedAttempt);
-  const pendingTabs=attempts.map(attemptSession);
+  const visibleAttempts=attempts.filter(attempt=>!attempt.replacesSessionId||sessions.some(s=>s.id===attempt.replacesSessionId));
+  const activeAttempt=visibleAttempts.find(attempt=>attempt.id===selectedAttempt);
+  const pendingTabs=visibleAttempts.map(attemptSession);
   const pendingIds=new Set(pendingTabs.map(tab=>tab.id));
   useEffect(() => {
     setTabOrder(previous => {
@@ -295,7 +295,13 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     async function sync() {
       try {
         const next = await api<NativeWindowSnapshot>("workspace_native_snapshot");
-        if (!disposed) applyNativeSnapshot(next);
+        if (!disposed) {
+          applyNativeSnapshot(next);
+          if(next.reconnectRequests?.length){
+            const requests=await api<string[]>("workspace_native_take_reconnect_requests");
+            if(!disposed)for(const id of requests)reconnectRef.current(id);
+          }
+        }
       } catch (e) {
         if (!disposed) notify(errorText(e),"error");
       }
@@ -597,17 +603,6 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   }
   const reconnectRef=useRef(reconnectSession);
   reconnectRef.current=reconnectSession;
-  useEffect(()=>{
-    if(!nativeWorkspaceMode)return;
-    let disposed=false;
-    let unlisten:(()=>void)|undefined;
-    void getCurrentWebview().listen<string>("workspace-reconnect-request",event=>{
-      if(!disposed)reconnectRef.current(event.payload);
-    }).then(stop=>{if(disposed)stop();else unlisten=stop;}).catch(error=>{
-      if(!disposed)notify(errorText(error),"error");
-    });
-    return()=>{disposed=true;unlisten?.();};
-  },[nativeWorkspaceMode,notify]);
 
   async function launchAttempt(attempt:ConnectionAttempt,retry=false):Promise<boolean> {
     if(attemptControllers.current.has(attempt.id))return false;
@@ -1213,7 +1208,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         onSelect={id => void selectSession(id)} onClose={session => void closeSession(session)} onReconnect={reconnectSession}
         onNew={() => setManagerOpen(true)} onMove={(id,target,before,dropPoint) => void moveNativeSession(id,target,before,dropPoint)}
         onSplit={split => void api<NativeWindowSnapshot>("workspace_native_split",{split}).then(applyNativeSnapshot).catch(e => notify(errorText(e),"error"))}
-        notify={notify} connecting={connecting.size} pendingTabs={pendingTabs} pendingId={selectedAttempt}
+        notify={notify} connecting={connecting.size} pendingTabs={pendingTabs} pendingId={activeAttempt?.id??null}
         welcome={welcome} connectionPanel={connectionPanel}/> : <div className="workspace-shell" ref={mainArea}>
         {panelSessions.map(s => (
           <MonitorPanel key={s?.id ?? "__empty"}
@@ -1234,7 +1229,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         )}
         <main className="workbench">
           <div className="session-bar">
-            <SessionTabStrip sessions={mergePendingTabs(orderedSessions,pendingTabs)} activeId={selectedAttempt||activeId} pendingIds={pendingIds}
+            <SessionTabStrip sessions={mergePendingTabs(orderedSessions,pendingTabs)} activeId={activeAttempt?.id||activeId} pendingIds={pendingIds}
               onSelect={id => void selectSession(id)}
               onClose={session => void closeSession(session)}
               onReconnect={reconnectSession} onReorder={reorderTab} />

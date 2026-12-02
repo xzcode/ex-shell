@@ -1356,6 +1356,7 @@ pub fn run() {
         workspace_windows::workspace_native_split,
         workspace_windows::workspace_native_split_geometry,
         workspace_windows::workspace_native_request_reconnect,
+        workspace_windows::workspace_native_take_reconnect_requests,
         workspace_windows::workspace_native_monitor_open,
         workspace_windows::workspace_native_monitor_dock,
     ];

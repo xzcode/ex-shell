@@ -310,10 +310,17 @@ pub(super) async fn exercise(app: &AppHandle, main: &Webview) -> std::result::Re
         .iter()
         .position(|session| session.id == second)
         .ok_or("Remote reconnect source missing")?;
-    let args = serde_json::json!({"sessionId":second,"local":false,"data":STANDARD.encode("exit\r")});
-    view.eval(format!("window.__TAURI_INTERNALS__.invoke('terminal_write',{args})"))
-        .map_err(|e| e.to_string())?;
-    dom(&view, "!!document.querySelector('[data-action=reconnect-session]')").await?;
+    let args =
+        serde_json::json!({"sessionId":second,"local":false,"data":STANDARD.encode("exit\r")});
+    view.eval(format!(
+        "window.__TAURI_INTERNALS__.invoke('terminal_write',{args})"
+    ))
+    .map_err(|e| e.to_string())?;
+    dom(
+        &view,
+        "!!document.querySelector('[data-action=reconnect-session]')",
+    )
+    .await?;
     view.eval("document.querySelector('[data-action=reconnect-session]')?.click()")
         .map_err(|e| e.to_string())?;
     let replacement = until("real SSH reconnect replaces original tab", || {

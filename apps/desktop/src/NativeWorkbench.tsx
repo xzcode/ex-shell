@@ -22,6 +22,7 @@ export type NativeWindowSnapshot = {
   totalSessions: number;
   globalHostIds?: string[];
   windowError?: string | null;
+  reconnectRequests?: string[];
   split?: Workspace["split"];
 };
 type Context = { session: Session; active: boolean; visible: boolean; terminalOnly?: boolean;

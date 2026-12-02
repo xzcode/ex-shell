@@ -14,8 +14,8 @@ use std::{
 use tauri::{
     ipc::{Channel, InvokeBody},
     webview::WebviewBuilder,
-    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, PhysicalPosition,
-    PhysicalSize, Rect, State, Webview, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, State,
+    Webview, WebviewUrl, WebviewWindowBuilder,
 };
 
 const MAIN: &str = "main";
@@ -147,6 +147,7 @@ struct Group {
     layout: Option<Layout>,
     title: String,
     connecting: usize,
+    reconnect_requests: HashSet<String>,
     error: Option<String>,
     split: SplitMode,
     split_area: Option<(String, Area)>,
@@ -159,6 +160,7 @@ impl Group {
             layout: None,
             title,
             connecting: 0,
+            reconnect_requests: HashSet::new(),
             error: None,
             split: SplitMode::None,
             split_area: None,
@@ -215,6 +217,7 @@ impl Group {
         })
     }
     fn remove(&mut self, id: &str) {
+        self.reconnect_requests.remove(id);
         let index = self.tabs.iter().position(|value| value == id);
         let previous_secondary = self.secondary().map(str::to_owned);
         self.tabs.retain(|value| value != id);
@@ -241,6 +244,7 @@ impl Group {
             .position(|tab| tab == old)
             .ok_or_else(|| failure("Reconnect source no longer exists"))?;
         let was_active = self.active.as_deref() == Some(old);
+        self.reconnect_requests.remove(old);
         self.tabs[index] = id.clone();
         if was_active || select {
             self.active = Some(id);
@@ -392,6 +396,7 @@ pub struct WindowSnapshot {
     total_sessions: usize,
     global_host_ids: Vec<String>,
     window_error: Option<String>,
+    reconnect_requests: Vec<String>,
     split: SplitMode,
 }
 
@@ -453,6 +458,7 @@ impl NativeWorkspaces {
                 .count(),
             global_host_ids: windows_in_restore_order(&r),
             window_error: group.error.clone(),
+            reconnect_requests: group.reconnect_requests.iter().cloned().collect(),
             split: group.split,
         })
     }
@@ -617,6 +623,7 @@ impl NativeWorkspaces {
                     | "editor_window_count"
                     | "workspace_native_snapshot"
                     | "workspace_native_register"
+                    | "workspace_native_take_reconnect_requests"
                     | "workspace_native_layout"
                     | "workspace_native_activate"
                     | "workspace_native_move"
@@ -1549,28 +1556,52 @@ pub async fn workspace_native_split_geometry(
 
 #[tauri::command]
 pub fn workspace_native_request_reconnect(
-    app: AppHandle,
     webview: Webview,
     state: State<'_, AppState>,
 ) -> Result<()> {
-    let (id, window) = {
-        let r = state.workbenches.lock()?;
-        let (id, route) = NativeWorkspaces::session_for_view(&r, webview.label())
-            .ok_or_else(|| failure("Workspace renderer is not registered"))?;
-        let info = route.info.as_ref().unwrap();
-        if route.local
-            || info.host_id.is_none()
-            || !matches!(
-                info.status.as_str(),
-                "disconnected" | "closed" | "failed" | "error"
-            )
-        {
-            return Err(failure("Only a disconnected SSH session can reconnect"));
-        }
-        (id.to_owned(), route.window.clone())
-    };
-    app.emit_to(EventTarget::webview(window), "workspace-reconnect-request", id)
-        .map_err(native_error)
+    let mut r = state.workbenches.lock()?;
+    let (id, route) = NativeWorkspaces::session_for_view(&r, webview.label())
+        .ok_or_else(|| failure("Workspace renderer is not registered"))?;
+    let info = route.info.as_ref().unwrap();
+    if route.local
+        || info.host_id.is_none()
+        || !matches!(
+            info.status.as_str(),
+            "disconnected" | "closed" | "failed" | "error"
+        )
+    {
+        return Err(failure("Only a disconnected SSH session can reconnect"));
+    }
+    let id = id.to_owned();
+    let window = route.window.clone();
+    let group = r
+        .groups
+        .get_mut(&window)
+        .ok_or_else(|| failure("Workspace owner is missing"))?;
+    if group.reconnect_requests.insert(id) {
+        r.revision = r.revision.wrapping_add(1);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn workspace_native_take_reconnect_requests(
+    webview: Webview,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>> {
+    let mut r = state.workbenches.lock()?;
+    let group = r
+        .groups
+        .get_mut(webview.label())
+        .ok_or_else(|| failure("Window is not registered"))?;
+    // Requests are queued by a session-scoped native command, not a
+    // renderer-supplied cross-window event. Consume each request once.
+    let mut requests: Vec<_> = group.reconnect_requests.drain().collect();
+    requests.sort();
+    if !requests.is_empty() {
+        r.revision = r.revision.wrapping_add(1);
+    }
+    Ok(requests)
 }
 
 #[tauri::command]

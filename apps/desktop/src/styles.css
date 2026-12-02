@@ -3497,3 +3497,5 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 
 .session-tab .tab-reconnect { opacity:1; color:var(--amber); margin-left:0; flex-shrink:0; }
 .native-reconnect-button { flex-shrink:0; white-space:nowrap; }
+
+.status-dot.disconnected, .status-dot.closed { background:var(--red); }
