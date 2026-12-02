@@ -114,7 +114,7 @@ const panelItems = [
   { id: "docker", name: "Docker", icon: Container },
 ];
 export default function App({ nativeWorkspaceMode = false, windowId = "main" }: { nativeWorkspaceMode?: boolean; windowId?: string } = {}) {
-  const useMacTitlebar = macTitlebar && windowId === "main";
+  const useMacTitlebar = macTitlebar && (nativeWorkspaceMode || windowId === "main");
   const locale = useLocale();
   const [hosts, setHosts] = useState<Host[]>([]);
   const [hostGroups, setHostGroups] = useState<string[]>([]);
@@ -1119,7 +1119,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
         data-tauri-drag-region={useMacTitlebar ? "" : undefined}
       >
         <div className="brand">
-          <span className="brand-mark">›_</span>
+          <img className="brand-mark" src="/ex-brand.png" alt="" draggable={false}/>
           <strong>Shell EX</strong>
           <span className="version-tag">{version}</span>
         </div>

@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowUpRight, Clock3, FileInput, Folder, LoaderCircle, Monitor, Plus, RefreshCw, Server, TerminalSquare, X } from "lucide-react";
 import { tr } from "./i18n";
 import type { Host, Session } from "./types";
-import logo from "../src-tauri/icons/128x128@2x.png";
+const logo = "/ex-brand.png";
 
 export type ConnectionAttempt = {
   id: string;

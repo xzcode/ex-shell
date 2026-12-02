@@ -480,25 +480,17 @@ svg {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #609dec;
-  color: #0e1c2f;
   width: 26px;
   height: 26px;
-  border: 1px solid #9bc6ff88;
-  border-radius: 5px;
-  font-family: monospace;
-  font-weight: 800;
-  font-size: 20px;
-  line-height: 1;
-  padding-bottom: 4px;
-  letter-spacing: -2px;
+  object-fit: contain;
+  flex-shrink: 0;
+  -webkit-user-drag: none;
+  user-select: none;
 }
 .brand-mark.large {
   width: 48px;
   height: 48px;
-  font-size: 36px;
-  border-radius: 7px;
-  padding-bottom: 8px;
+  object-fit: contain;
 }
 .version-tag {
   font-size: 9px;
@@ -3497,3 +3489,8 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .connection-state-actions { margin-top:15px; }
 .pending-tab-label { font-size:10px; color:var(--muted); flex-shrink:0; }.pending-tab-icon { color:var(--accent); flex-shrink:0; }
 @media(max-height:620px){ .welcome-content { gap:7px; }.workspace-idle .welcome-logo { width:65px;height:65px; }.welcome-features>div { padding:9px; }.welcome-features {margin-top:3px;} }
+
+/* Reserve the native shell toolbar independently of the child terminal. */
+.native-workbench-shell>.session-bar { position:relative; flex:0 0 38px; min-height:38px; max-height:38px; overflow:hidden; }
+.native-workbench-shell>.session-bar>.dock-main-button { height:28px; min-height:28px; white-space:nowrap; flex-shrink:0; }
+.native-workbench-shell>.session-bar>.icon-button { flex-shrink:0; }

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "mac-titlebar",
-  "description": "Allow only the local macOS main window to drag its integrated title bar.",
+  "description": "Allow local macOS workbench shells to drag their integrated title bars.",
   "platforms": [
     "macOS"
   ],
@@ -10,6 +10,7 @@
     "core:window:allow-internal-toggle-maximize"
   ],
   "webviews": [
-    "main"
+    "main",
+    "workbench-*"
   ]
 }

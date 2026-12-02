@@ -240,6 +240,21 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
     {
         return Err("Reparent changed the actual terminal renderer".into());
     }
+    until("native child does not overlap detached tab toolbar", || {
+        let r = coordinator.lock().map_err(|e| e.to_string())?;
+        let Some(layout) = r.groups[&target].layout.as_ref() else {
+            return Ok(None);
+        };
+        if layout.blocked {
+            return Ok(None);
+        }
+        let expected = (layout.strip.y + layout.strip.height)
+            * shell.window().scale_factor().map_err(|e| e.to_string())?;
+        let position = view.position().map_err(|e| e.to_string())?;
+        Ok((position.y as f64 + 2.0 >= expected).then_some(()))
+    })
+    .await?;
+    dom(&shell, "(()=>{const button=document.querySelector('[data-action=dock-main]');const bar=document.querySelector('.session-bar');if(!button||!bar)return false;const b=button.getBoundingClientRect(),r=bar.getBoundingClientRect();return b.height>20&&b.top>=r.top&&b.bottom<=r.bottom})()").await?;
     echo_marker(&view, &b, "AFTER_DETACH").await?;
     let c = open_local(&shell, app).await?;
     {

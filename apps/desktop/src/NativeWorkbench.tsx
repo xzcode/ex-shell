@@ -62,8 +62,11 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
       if (busy) { requested = true; return; }
       const strip = root.current.querySelector(".session-tabs");
       if (!strip) return;
+      const bar=area(strip.closest(".session-bar")??strip);
+      const viewport=area(content.current);
+      const top=Math.max(viewport.y,bar.y+bar.height);
       const layout = {
-        area: area(content.current), strip: area(strip.closest(".session-bar") ?? strip),
+        area: {...viewport,y:top,height:Math.max(0,viewport.y+viewport.height-top)}, strip: bar,
         tabs: Array.from(strip.querySelectorAll<HTMLElement>("[data-session-tab-id]"))
           .map(el => ({id: el.dataset.sessionTabId!, area: area(el)})),
         blocked: root.current.classList.contains("pending-connection-selected") || !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay, .palette"),
@@ -88,7 +91,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
     observer.observe(root.current!);
     observer.observe(content.current!);
     const strip = root.current!.querySelector(".session-tabs");
-    if (strip) observer.observe(strip);
+    if (strip) observer.observe(strip.closest(".session-bar")??strip);
     const mutations = new MutationObserver(schedule);
     mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
     let density = matchMedia("(resolution: " + window.devicePixelRatio + "dppx)");
@@ -117,7 +120,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
         onDetach={(id,point) => onMove(id, null, null, point)} onMove={(id,target) => onMove(id,target,null)}
         windows={snapshot.windows.filter(w => w.id !== windowId)}/>
       {windowId !== "main" && snapshot.windows.some(w => w.id === "main") && <button
-        className="button secondary small" data-action="dock-main" title={tr("合并当前标签到主窗口")}
+        className="button secondary small dock-main-button" data-action="dock-main" title={tr("合并当前标签到主窗口")}
         disabled={!!pendingId || !snapshot.activeId || connecting > 0}
         onClick={() => { if (snapshot.activeId) onMove(snapshot.activeId, "main", null); }}>
         <ArrowLeftToLine size={14}/>{tr("合并回主窗口")}

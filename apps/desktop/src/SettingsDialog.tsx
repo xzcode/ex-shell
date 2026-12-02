@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { tr, getLanguagePreference, setLanguagePreference, type LanguagePreference } from "./i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -81,7 +82,7 @@ export function SettingsDialog({
         .catch((e) =>
           setUpdate({
             configured: false,
-            version: "0.4.20",
+            version: version,
             reason: errorText(e),
           }),
         );
@@ -172,7 +173,7 @@ export function SettingsDialog({
       footer={
         <>
           <span className="footer-note">
-            Shell EX · {update?.version || "0.4.20"}
+            Shell EX · {update?.version || version}
           </span>
           <button className="button secondary" onClick={onClose}>{tr("取消")}</button>
           <button
@@ -482,10 +483,10 @@ export function SettingsDialog({
           )}
           {tab === "about" && (
             <div className="about">
-              <div className="brand-mark large">›_</div>
+              <img className="brand-mark large" src="/ex-brand.png" alt="" draggable={false}/>
               <h2>Shell EX</h2>
               <p>{tr("你的服务器，你的工作台。")}</p>
-              <span className="version">v{update?.version || "0.4.20"}</span>
+              <span className="version">v{update?.version || version}</span>
               <div className="settings-list">
                 <div>
                   <span>{tr("运行环境")}</span>

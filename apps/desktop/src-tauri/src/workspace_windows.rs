@@ -14,7 +14,7 @@ use std::{
 use tauri::{
     ipc::{Channel, InvokeBody},
     webview::WebviewBuilder,
-    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State,
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, State,
     Webview, WebviewUrl, WebviewWindowBuilder,
 };
 
@@ -182,11 +182,17 @@ impl Group {
     }
     fn view_area(&self, id: &str) -> Option<Area> {
         let layout = self.layout.as_ref()?;
-        if layout.blocked || layout.area.width <= 1.0 || layout.area.height <= 1.0 {
+        let top = layout.area.y.max(layout.strip.y + layout.strip.height);
+        let viewport = Area {
+            y: top,
+            height: (layout.area.y + layout.area.height - top).max(0.0),
+            ..layout.area
+        };
+        if layout.blocked || viewport.width <= 1.0 || viewport.height <= 1.0 {
             return None;
         }
         if self.active.as_deref() == Some(id) {
-            return Some(layout.area);
+            return Some(viewport);
         }
         if self.secondary() != Some(id) {
             return None;
@@ -197,13 +203,13 @@ impl Group {
         }
         // The secondary terminal occupies a reserved rectangle inside the
         // primary workspace. Clamp it to the primary viewport, not the shell.
-        let x = area.x.clamp(0.0, layout.area.width);
-        let y = area.y.clamp(0.0, layout.area.height);
-        let width = area.width.min(layout.area.width - x);
-        let height = area.height.min(layout.area.height - y);
+        let x = area.x.clamp(0.0, viewport.width);
+        let y = area.y.clamp(0.0, viewport.height);
+        let width = area.width.min(viewport.width - x);
+        let height = area.height.min(viewport.height - y);
         (width > 1.0 && height > 1.0).then_some(Area {
-            x: layout.area.x + x,
-            y: layout.area.y + y,
+            x: viewport.x + x,
+            y: viewport.y + y,
             width,
             height,
         })
@@ -791,10 +797,11 @@ impl NativeWorkspaces {
                     view.hide().map_err(native_error)?;
                     continue;
                 }
-                view.set_position(LogicalPosition::new(x, y))
-                    .map_err(native_error)?;
-                view.set_size(LogicalSize::new(width, height))
-                    .map_err(native_error)?;
+                view.set_bounds(Rect {
+                    position: LogicalPosition::new(x, y).into(),
+                    size: LogicalSize::new(width, height).into(),
+                })
+                .map_err(native_error)?;
                 view.show().map_err(native_error)?;
             } else {
                 view.hide().map_err(native_error)?;
@@ -816,13 +823,17 @@ impl NativeWorkspaces {
             r.groups.insert(id.clone(), Group::new(title.clone()));
             title
         };
-        match WebviewWindowBuilder::new(app, &id, WebviewUrl::App("index.html".into()))
+        let builder = WebviewWindowBuilder::new(app, &id, WebviewUrl::App("index.html".into()))
             .title(title)
             .inner_size(1200.0, 800.0)
-            .min_inner_size(760.0, 520.0)
-            .visible(false)
-            .build()
-        {
+            .min_inner_size(840.0, 520.0)
+            .visible(false);
+        #[cfg(target_os = "macos")]
+        let builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(LogicalPosition::new(14.0, 14.0));
+        match builder.build() {
             Ok(window) => {
                 // Use the captured release point, not a later pointer position.
                 // Placement is best effort on compositors that deny it.
@@ -1797,6 +1808,31 @@ mod tests {
         assert!(!valid_session_id(&id, true));
         assert!(!valid_session_id(&local, false));
         assert!(!valid_session_id("local-../bad", true));
+    }
+
+    #[test]
+    fn child_viewport_cannot_overlap_tab_bar() {
+        let mut group = Group::new("Fixture".into());
+        group.insert("a".into(), None).unwrap();
+        group.set_active("a".into());
+        group.layout = Some(Layout {
+            area: Area {
+                x: 0.0,
+                y: 60.0,
+                width: 800.0,
+                height: 600.0,
+            },
+            strip: Area {
+                x: 0.0,
+                y: 42.0,
+                width: 800.0,
+                height: 38.0,
+            },
+            tabs: vec![],
+            blocked: false,
+        });
+        let area = group.view_area("a").unwrap();
+        assert_eq!((area.y, area.height), (80.0, 580.0));
     }
 
     #[test]
