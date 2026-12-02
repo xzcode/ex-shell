@@ -86,7 +86,13 @@ export function TerminalView({
     pendingPaste.current=draft;
     setPastePreview(draft);
   }
-  function cancelPaste() { updatePaste(null); }
+  function cancelPaste() {
+    const draft=pendingPaste.current;
+    updatePaste(null);
+    if(draft&&pasteTargetValid(draft.target,draft.epoch))requestAnimationFrame(()=>{
+      if(pasteTargetValid(draft.target,draft.epoch)&&!pendingPaste.current)draft.target.focus();
+    });
+  }
   function pasteTargetValid(target:Terminal,epoch:number) {
     return term.current===target && current.current.visible && current.current.status==="connected" && pasteEpoch.current===epoch;
   }

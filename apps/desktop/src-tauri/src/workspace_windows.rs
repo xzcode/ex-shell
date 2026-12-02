@@ -664,9 +664,13 @@ impl NativeWorkspaces {
         if command == "workspace_native_request_reconnect" {
             return !route.local;
         }
-        if matches!(command, "native_clipboard_read_text" | "native_clipboard_write_text") {
+        if matches!(
+            command,
+            "native_clipboard_read_text" | "native_clipboard_write_text"
+        ) {
             // Only registered visible session renderers may use the local clipboard.
-            return r.groups
+            return r
+                .groups
                 .get(&route.window)
                 .is_some_and(|group| group.view_area(id).is_some());
         }
@@ -1827,7 +1831,11 @@ mod tests {
             &args("a", true)
         ));
         assert!(!state.authorize("main", "native_clipboard_read_text", &args("a", true)));
-        assert!(!state.authorize("unregistered-window", "native_clipboard_read_text", &args("a", true)));
+        assert!(!state.authorize(
+            "unregistered-window",
+            "native_clipboard_read_text",
+            &args("a", true)
+        ));
         assert!(!state.authorize("main", "terminal_ack", &args("a", true)));
         assert!(state.authorize("main", "session_close", &args("a", true)));
         assert!(!state.authorize("unregistered-window", "session_close", &args("a", true)));

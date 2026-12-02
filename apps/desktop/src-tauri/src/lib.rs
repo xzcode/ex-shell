@@ -31,8 +31,8 @@ use zeroize::Zeroizing;
 
 mod editor_window;
 mod local_download;
-mod native_clipboard;
 mod monitor_window;
+mod native_clipboard;
 #[cfg(feature = "native-workbench")]
 mod workspace_windows;
 
