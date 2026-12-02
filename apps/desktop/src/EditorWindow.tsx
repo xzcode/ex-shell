@@ -247,7 +247,7 @@ export default function EditorWindow() {
       })}
     </div>
     <footer className="editor-window-status">
-      <span role="status">{notice||(active?tr("· 冲突检测已启用"):"Shell EX")}{dirty(draft)?" · "+tr("尚未保存"):""}</span>
+      <span role="status">{notice||(active?tr("· 冲突检测已启用"):"EX Shell")}{dirty(draft)?" · "+tr("尚未保存"):""}</span>
       <span>{currentPos?tr("行 {0}，列 {1}",currentPos.line,currentPos.column):""}　UTF-8　{draft?.file?bytes(draft.file.size):""}</span>
     </footer>
     {copy&&<Modal title={tr("另存远程副本")} subtitle={tr("仅写入不存在的新路径，已有文件不会被覆盖。")} onClose={()=>{if(!drafts[copy.id]?.busy)setCopy(null);}}

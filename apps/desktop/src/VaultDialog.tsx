@@ -69,7 +69,7 @@ export function VaultDialog({
       subtitle={changing
         ? tr("验证原主密码后，在一次数据库事务中重新加密所有已保存凭据。")
         : creating
-          ? tr("首次创建后，SSH 密码只以加密密文存放在 Shell EX 应用目录中。")
+          ? tr("首次创建后，SSH 密码只以加密密文存放在 EX Shell 应用目录中。")
           : tr("解锁一次后可自动连接已保存密码的主机；关闭软件会清除内存中的密钥。")}
       onClose={onClose}
       footer={

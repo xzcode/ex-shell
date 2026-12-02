@@ -154,7 +154,7 @@ export function SettingsDialog({
         )
       ) {
         await available.downloadAndInstall();
-        notify(tr("更新已安装。请保存工作后关闭并重新启动 Shell EX。"), "success");
+        notify(tr("更新已安装。请保存工作后关闭并重新启动 EX Shell。"), "success");
       }
     } catch (e) {
       notify(errorText(e), "error");
@@ -173,7 +173,7 @@ export function SettingsDialog({
       footer={
         <>
           <span className="footer-note">
-            Shell EX · {update?.version || version}
+            EX Shell · {update?.version || version}
           </span>
           <button className="button secondary" onClick={onClose}>{tr("取消")}</button>
           <button
@@ -347,7 +347,7 @@ export function SettingsDialog({
               <h3>{tr("安全与凭据")}</h3>
               <div className="info-note">
                 <ShieldCheck size={20} />
-                <p>{tr("SSH 密码默认使用 Shell EX 内置 AES-256-GCM 加密保存在本机，不访问系统钥匙串。旧系统凭据连接保留配置，首次连接时可重新输入并保存密码；旧应用内密码库继续兼容。")}</p>
+                <p>{tr("SSH 密码默认使用 EX Shell 内置 AES-256-GCM 加密保存在本机，不访问系统钥匙串。旧系统凭据连接保留配置，首次连接时可重新输入并保存密码；旧应用内密码库继续兼容。")}</p>
               </div>
               <h4>{tr("默认：内置 AES 加密保存")}</h4>
               <p className="section-description">{tr("默认保存方式不需要额外操作。程序内置统一加密密钥，每条记录使用随机 nonce；具备程序副本和加密数据库的人仍可能还原密码，请保护电脑登录账户与应用数据。")}</p>
@@ -484,7 +484,7 @@ export function SettingsDialog({
           {tab === "about" && (
             <div className="about">
               <img className="brand-mark large" src="/ex-brand.png" alt="" draggable={false}/>
-              <h2>Shell EX</h2>
+              <h2>EX Shell</h2>
               <p>{tr("你的服务器，你的工作台。")}</p>
               <span className="version">v{update?.version || version}</span>
               <div className="settings-list">

@@ -892,7 +892,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     )
       return;
     if (!native) {
-      notify(tr("本地终端需要在 Shell EX 桌面应用中打开。"), "info");
+      notify(tr("本地终端需要在 EX Shell 桌面应用中打开。"), "info");
       return;
     }
     try {
@@ -1077,7 +1077,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
                 : hasDirtyDrafts()
                 ? tr("编辑器有未保存的修改。退出会放弃修改，关闭会话并取消传输。")
                 : tr("退出将关闭所有终端和隧道，并取消正在运行的传输。请确认重要任务已保存。"),
-              tr("退出 Shell EX"),
+              tr("退出 EX Shell"),
             )
           ) {
             cancelReconnects();
@@ -1175,7 +1175,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       >
         <div className="brand">
           <img className="brand-mark" src="/ex-brand.png" alt="" draggable={false}/>
-          <strong>Shell EX</strong>
+          <strong>EX Shell</strong>
           <span className="version-tag">{version}</span>
         </div>
         <button className="button secondary small manage-hosts-button" onClick={() => setManagerOpen(true)}>
@@ -1713,7 +1713,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       {help && (
         <Modal
           title={tr("使用指南")}
-          subtitle={tr("Shell EX · 快捷上手")}
+          subtitle={tr("EX Shell · 快捷上手")}
           onClose={() => setHelp(false)}
         >
           <div className="help-list">
@@ -1846,7 +1846,7 @@ function CredentialPrompt({
         checked={remember}
         onChange={setRemember}
         label={tr("连接成功后本地加密保存")}
-        description={tr("仅保存在 Shell EX 应用目录，不访问系统钥匙串。")}
+        description={tr("仅保存在 EX Shell 应用目录，不访问系统钥匙串。")}
       />}
     </Modal>
   );

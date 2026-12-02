@@ -19,7 +19,7 @@ async function start() {
   const label = native ? getCurrentWebview().label : "main";
   if (label === "monitor") { root.render(<DetachedMonitor/>); return; }
   if (label === "remote-editor") {
-    root.render(<Suspense fallback={<div className="native-view-loading">Shell EX</div>}><EditorWindow/></Suspense>);
+    root.render(<Suspense fallback={<div className="native-view-loading">EX Shell</div>}><EditorWindow/></Suspense>);
     return;
   }
   if (label.startsWith("workspace-view-")) { root.render(<NativeSessionWorkspace/>); return; }

@@ -78,8 +78,8 @@ impl Registry {
             .iter()
             .find(|doc| Some(&doc.id) == self.active_id.as_ref())
             .map_or_else(
-                || "Shell EX · Editor".to_owned(),
-                |doc| format!("Shell EX · {} · {}", doc.host_name, doc.path),
+                || "EX Shell · Editor".to_owned(),
+                |doc| format!("EX Shell · {} · {}", doc.host_name, doc.path),
             )
     }
 }
@@ -213,7 +213,7 @@ pub async fn editor_window_open(
         window
     } else {
         WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
-            .title("Shell EX · Editor")
+            .title("EX Shell · Editor")
             .inner_size(1060.0, 700.0)
             .min_inner_size(560.0, 380.0)
             .visible(false)

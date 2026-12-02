@@ -133,7 +133,7 @@ export async function api<T>(
       break;
     default:
       throw new Error(
-        tr("当前是界面预览。请在 Shell EX 桌面应用中执行连接、文件操作与系统功能。"),
+        tr("当前是界面预览。请在 EX Shell 桌面应用中执行连接、文件操作与系统功能。"),
       );
   }
   return result as T;
@@ -155,14 +155,14 @@ export async function chooseFile(options?: {
   directory?: boolean;
   multiple?: boolean;
 }): Promise<string | string[] | null> {
-  if (!native) throw new Error(tr("选择本地文件需要 Shell EX 桌面应用。"));
+  if (!native) throw new Error(tr("选择本地文件需要 EX Shell 桌面应用。"));
   return open({
     directory: options?.directory ?? false,
     multiple: options?.multiple ?? false,
   });
 }
 export async function savePath(defaultPath?: string): Promise<string | null> {
-  if (!native) throw new Error(tr("保存文件需要 Shell EX 桌面应用。"));
+  if (!native) throw new Error(tr("保存文件需要 EX Shell 桌面应用。"));
   return save({ defaultPath });
 }
 export function bytes(n: number): string {

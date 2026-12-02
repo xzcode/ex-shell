@@ -36,8 +36,8 @@ export function WorkspaceWelcome({recent,onManage,onCreate,onImport,onConnect,ca
 }) {
   return <div className="workspace-idle welcome-screen">
     <div className="welcome-content">
-      <img className="welcome-logo" src={logo} alt="Shell EX" draggable={false}/>
-      <h1>Shell EX</h1>
+      <img className="welcome-logo" src={logo} alt="EX Shell" draggable={false}/>
+      <h1>EX Shell</h1>
       <p className="welcome-description">{tr("统一管理服务器、终端、文件与监控的 SSH 工作台")}</p>
       <button className="button primary welcome-manage" data-action="welcome-manage" onClick={onManage}><Server size={17}/>{tr("连接管理器")}</button>
       <div className="welcome-actions">
