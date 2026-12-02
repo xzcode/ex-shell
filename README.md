@@ -1,6 +1,8 @@
-# Shell EX
+# EX Shell
 
-<img src="assets/ex-brand/icon.png" width="80" height="80" alt="Shell EX logo" />
+**EX Shell (formerly Shell EX).** Published releases through v0.4.22 keep their original installer names. The next release will use the new brand; the existing application ID and saved connection data remain compatible.
+
+<img src="assets/ex-brand/icon.png" width="80" height="80" alt="EX Shell logo" />
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -10,7 +12,7 @@ Built with **Tauri 2 · Rust / Tokio · React / TypeScript · xterm.js · Monaco
 
 ## Download
 
-Install the [latest stable release](https://github.com/xzcode/shell-ex/releases/latest). Shell EX does not require an account or a dedicated server.
+Install the [latest stable release](https://github.com/xzcode/ex-shell/releases/latest). EX Shell does not require an account or a dedicated server.
 
 | Platform | Installer |
 | --- | --- |
@@ -18,11 +20,11 @@ Install the [latest stable release](https://github.com/xzcode/shell-ex/releases/
 | Windows (x64) | `.exe` (NSIS) |
 | Linux (x64) | `.deb` |
 
-The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/shell-ex/releases) and the [v0.4.22 release notes](docs/releases/v0.4.22.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
+The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/ex-shell/releases) and the [v0.4.22 release notes](docs/releases/v0.4.22.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
 
 ## Preview
 
-![Shell EX graphite workbench](docs/design/images/workbench-v0.2-graphite.png)
+![EX Shell graphite workbench](docs/design/images/workbench-v0.2-graphite.png)
 
 Historical v0.2.0 browser preview (disconnected, using TEST-NET example hosts). See the [light theme preview](docs/design/images/workbench-v0.2-mist.png) and [UI design notes](docs/design/UI.md). Current versions include seven themes and additional monitoring and workspace features. Live SSH/SFTP and Linux metrics require the desktop app and an actual connection.
 
@@ -59,8 +61,8 @@ SSH private key paths are stored as references. SSH agent authentication uses th
 Requirements: Node.js 22+, a compatible Rust toolchain, and [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). macOS requires Xcode Command Line Tools; Windows requires the MSVC C++ toolchain and WebView2; Linux requires GTK 3 and WebKitGTK 4.1 development packages.
 
 ```bash
-git clone https://github.com/xzcode/shell-ex.git
-cd shell-ex/apps/desktop
+git clone https://github.com/xzcode/ex-shell.git
+cd ex-shell/apps/desktop
 npm ci
 npm run tauri dev
 ```
@@ -76,7 +78,7 @@ rustup target add aarch64-apple-darwin
 npm run tauri -- build --target aarch64-apple-darwin --bundles app,dmg
 ```
 
-Use `--bundles nsis` on Windows and `--bundles deb` on Linux. The [Desktop packages workflow](https://github.com/xzcode/shell-ex/actions/workflows/desktop.yml) builds all three supported targets. Version changes or explicitly requested publication can produce formal releases after the required assets are verified; ordinary development builds remain drafts. See [release documentation](docs/RELEASE.md) for historical build records and signing/update details.
+Use `--bundles nsis` on Windows and `--bundles deb` on Linux. The [Desktop packages workflow](https://github.com/xzcode/ex-shell/actions/workflows/desktop.yml) builds all three supported targets. Version changes or explicitly requested publication can produce formal releases after the required assets are verified; ordinary development builds remain drafts. See [release documentation](docs/RELEASE.md) for historical build records and signing/update details.
 
 ### Verification
 
@@ -93,7 +95,7 @@ cd apps/desktop
 npm run build
 ```
 
-CI, browser regression tests, native packaging and physical-device checks are distinct forms of verification. See [Actions](https://github.com/xzcode/shell-ex/actions) and the version-specific release notes.
+CI, browser regression tests, native packaging and physical-device checks are distinct forms of verification. See [Actions](https://github.com/xzcode/ex-shell/actions) and the version-specific release notes.
 
 ## Known limitations
 
@@ -109,7 +111,7 @@ CI, browser regression tests, native packaging and physical-device checks are di
 
 - [Product requirements](docs/product/PRD.md) · [UI design](docs/design/UI.md) · [Architecture](docs/architecture/ARCHITECTURE.md)
 - [Security and data](docs/SECURITY.md) · [Release and updates](docs/RELEASE.md) · [Development handoff](docs/HANDOFF.md)
-- [Milestone status](docs/milestones/STATUS.md) · [Release notes](docs/releases/) · [GitHub Releases](https://github.com/xzcode/shell-ex/releases)
+- [Milestone status](docs/milestones/STATUS.md) · [Release notes](docs/releases/) · [GitHub Releases](https://github.com/xzcode/ex-shell/releases)
 
 Some internal documents are currently available in Chinese only.
 
