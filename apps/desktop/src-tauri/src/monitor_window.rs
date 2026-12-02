@@ -140,7 +140,7 @@ pub async fn monitor_window_open(
     // Tauri's async command avoids creating WebView2 windows in a synchronous
     // IPC event handler, which can deadlock on Windows.
     let result = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Shell EX · Monitor")
+        .title("EX Shell · Monitor")
         .inner_size(560.0, 760.0)
         .min_inner_size(340.0, 420.0)
         .resizable(true)

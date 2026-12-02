@@ -1407,7 +1407,7 @@ pub fn run() {
             handler(invoke)
         })
         .build(context)
-        .expect("Shell EX could not initialize its local application data");
+        .expect("EX Shell could not initialize its local application data");
     app.run(|handle, event| {
         if let tauri::RunEvent::WindowEvent { label, event, .. } = &event {
             match event {

@@ -24,7 +24,7 @@ jobs:
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess, tempfile
 
-          repo = "xzcode/shell-ex"
+          repo = "xzcode/ex-shell"
           sha = "d89a4d717e36fdb4e592144e27f0757d9b2b92a8"
           run_id = 45346044016
           tag = "v0.3.2"

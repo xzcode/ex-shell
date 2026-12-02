@@ -83,7 +83,7 @@ fn unseal(bytes: &[u8], passphrase: &str) -> Result<BackupData> {
     {
         return Err(AppError::new(
             "INVALID_BACKUP",
-            "不是支持的 Shell EX 加密备份",
+            "不是支持的 EX Shell 加密备份",
         ));
     }
     let key = derive(passphrase, &bytes[8..24])?;

@@ -241,15 +241,18 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
         return Err("Reparent changed the actual terminal renderer".into());
     }
     until("native child does not overlap detached tab toolbar", || {
-        let r = coordinator.lock().map_err(|e| e.to_string())?;
-        let Some(layout) = r.groups[&target].layout.as_ref() else {
-            return Ok(None);
+        let bottom = {
+            let r = coordinator.lock().map_err(|e| e.to_string())?;
+            let Some(layout) = r.groups[&target].layout.as_ref() else {
+                return Ok(None);
+            };
+            if layout.blocked {
+                return Ok(None);
+            }
+            layout.strip.y + layout.strip.height
         };
-        if layout.blocked {
-            return Ok(None);
-        }
-        let expected = (layout.strip.y + layout.strip.height)
-            * shell.window().scale_factor().map_err(|e| e.to_string())?;
+        // Do not hold the registry mutex during synchronous native UI queries.
+        let expected = bottom * shell.window().scale_factor().map_err(|e| e.to_string())?;
         let position = view.position().map_err(|e| e.to_string())?;
         Ok((position.y as f64 + 2.0 >= expected).then_some(()))
     })

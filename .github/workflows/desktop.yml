@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    if: github.repository == 'xzcode/shell-ex' && github.ref == 'refs/heads/master'
+    if: github.repository == 'xzcode/ex-shell' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

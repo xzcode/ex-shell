@@ -5,7 +5,7 @@ set -Eeuo pipefail
 
 VERSION="0.3.2"
 TAG="v${VERSION}"
-REPO="xzcode/shell-ex"
+REPO="xzcode/ex-shell"
 TARGET="aarch64-apple-darwin"
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -43,7 +43,7 @@ def digest(path):
 
 
 def source_guard():
-    assert REPO == "xzcode/shell-ex"
+    assert REPO == "xzcode/ex-shell"
     assert os.environ.get("GITHUB_REF") == "refs/heads/master"
     assert re.fullmatch(r"[0-9a-f]{40}", SHA)
     assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip() == SHA
@@ -74,14 +74,14 @@ def prepare(tag):
     r = release(tag)
     if r is None:
         notes = ROOT / "docs/releases" / (tag + ".md")
-        body = notes.read_text(encoding="utf-8") if notes.is_file() else "Shell EX " + tag
+        body = notes.read_text(encoding="utf-8") if notes.is_file() else "EX Shell " + tag
         # Keep the ID from the authenticated creation response. A fresh draft
         # may not appear immediately in the tag-based or list API.
         r = json.loads(subprocess.check_output(
             ["gh", "api", "--method", "POST", f"repos/{REPO}/releases", "--input", "-"],
             input=json.dumps({
                 "tag_name": tag, "target_commitish": SHA,
-                "name": "Shell EX " + tag, "body": body,
+                "name": "EX Shell " + tag, "body": body,
                 "draft": True, "prerelease": False,
             }), text=True, cwd=ROOT
         ))
@@ -92,7 +92,7 @@ def prepare(tag):
     print("Release draft:", r["html_url"], "source:", SHA)
 
 def asset_name(platform, v):
-    return "Shell-EX_" + v + PLATFORMS[platform][2]
+    return "EX-Shell_" + v + PLATFORMS[platform][2]
 
 
 def stage(platform):
@@ -101,7 +101,7 @@ def stage(platform):
     target, pattern, suffix = PLATFORMS[platform]
     packages = list((ROOT / "target" / target / "release/bundle").glob(pattern))
     assert len(packages) == 1, packages
-    assert packages[0].name.replace(" ", "-").startswith("Shell-EX_" + v + "_")
+    assert packages[0].name.replace(" ", "-").startswith("EX-Shell_" + v + "_")
     OUT.mkdir(exist_ok=False)
     p = OUT / asset_name(platform, v)
     shutil.copyfile(packages[0], p)

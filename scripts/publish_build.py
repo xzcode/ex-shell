@@ -31,12 +31,13 @@ def get_release(repo, tag):
 
 
 def draft_release(repo, sha, temp):
+    version = json.loads((ROOT / "apps/desktop/package.json").read_text(encoding="utf-8"))["version"]
     tag = f"build-{sha[:12]}"
     current = get_release(repo, tag)
     if current is None:
         notes = temp / "release-notes.md"
         notes.write_text(
-            f"# Shell EX 0.1.0 — build draft\n\n"
+            f"# EX Shell {version} — build draft\n\n"
             f"Source commit: `{sha}`.\n\n"
             "This unpublished build draft collects installers, SHA-256 checksums, "
             "and UI verification evidence from independent CI jobs. Assets can arrive "
@@ -50,7 +51,7 @@ def draft_release(repo, sha, temp):
         )
         created = gh(
             "release", "create", tag, "--repo", repo, "--target", sha,
-            "--draft", "--prerelease", "--title", f"Shell EX 0.1.0 · {sha[:12]}",
+            "--draft", "--prerelease", "--title", f"EX Shell {version} · {sha[:12]}",
             "--notes-file", str(notes), check=False,
         )
         # Other platform/UI jobs may have created the same draft concurrently.
@@ -91,6 +92,8 @@ def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise RuntimeError("Expected a full source commit SHA")
+    if repo != "xzcode/ex-shell":
+        raise RuntimeError("Build draft uploads are restricted to xzcode/ex-shell")
     if os.environ.get("GITHUB_REF") != "refs/heads/master":
         raise RuntimeError("Build draft uploads are restricted to master")
     if not os.environ.get("GH_TOKEN"):
@@ -116,7 +119,7 @@ def main():
                 assets.append(destination)
         else:
             label = "UI"
-            assets = [temp / f"Shell-EX-UI-verification-{stamp}.zip"]
+            assets = [temp / f"EX-Shell-UI-verification-{stamp}.zip"]
             count = 0
             with zipfile.ZipFile(assets[0], "w", zipfile.ZIP_DEFLATED) as archive:
                 for name in ("test-results", "playwright-report"):
@@ -128,13 +131,13 @@ def main():
             if not count:
                 print("No UI report was produced; inspect the failed step log.")
                 return
-        checksum = temp / f"Shell-EX-{label}-{stamp}.sha256"
+        checksum = temp / f"EX-Shell-{label}-{stamp}.sha256"
         checksum.write_text(
             "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in assets),
             encoding="utf-8",
         )
         assets.append(checksum)
-        manifest = temp / f"Shell-EX-{label}-{stamp}.build.json"
+        manifest = temp / f"EX-Shell-{label}-{stamp}.build.json"
         manifest.write_text(json.dumps({
             "commit": sha, "platform": label, "target": args.target,
             "run_url": f"https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}",

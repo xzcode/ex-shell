@@ -370,7 +370,7 @@ struct Registry {
 impl Default for Registry {
     fn default() -> Self {
         Self {
-            groups: HashMap::from([(MAIN.into(), Group::new("Shell EX".into()))]),
+            groups: HashMap::from([(MAIN.into(), Group::new("EX Shell".into()))]),
             routes: HashMap::new(),
             retired: HashSet::new(),
             revision: 0,
@@ -846,7 +846,7 @@ impl NativeWorkspaces {
         let title = {
             let mut r = self.lock()?;
             r.next_window += 1;
-            let title = format!("Shell EX · {}", r.next_window);
+            let title = format!("EX Shell · {}", r.next_window);
             r.groups.insert(id.clone(), Group::new(title.clone()));
             title
         };

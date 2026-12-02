@@ -9,7 +9,7 @@ import subprocess
 REPO = os.environ["GITHUB_REPOSITORY"]
 SOURCE = "e971c93e8e468971c41a403ee3729d6052442c17"
 VERSION = "v0.3.2"
-assert REPO == "xzcode/shell-ex"
+assert REPO == "xzcode/ex-shell"
 
 def api(method, endpoint, data=None, allow_missing=False):
     cmd = ["gh", "api", "--method", method, f"repos/{REPO}/{endpoint}"]
