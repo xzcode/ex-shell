@@ -240,6 +240,9 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
     {
         return Err("Reparent changed the actual terminal renderer".into());
     }
+    // GTK's fixed-parent Wry bounds getter only returns allocated size.
+    // On Linux validate the actual native hit target via a physical click.
+    #[cfg(not(target_os = "linux"))]
     until("native child does not overlap detached tab toolbar", || {
         let bottom = {
             let r = coordinator.lock().map_err(|e| e.to_string())?;
@@ -291,6 +294,28 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
         ),
     )
     .await?;
+    #[cfg(target_os = "linux")]
+    {
+        let button = evaluate(&shell, "(()=>{const r=document.querySelector('[data-action=dock-main]:not(:disabled)')?.getBoundingClientRect();return r?{x:r.x+r.width/2,y:r.y+r.height/2}:null})()").await?;
+        let origin = shell.window().inner_position().map_err(|e| e.to_string())?;
+        let scale = shell.window().scale_factor().map_err(|e| e.to_string())?;
+        let x = origin.x + (button["x"].as_f64().ok_or("Missing merge x")? * scale).round() as i32;
+        let y = origin.y + (button["y"].as_f64().ok_or("Missing merge y")? * scale).round() as i32;
+        shell.window().set_focus().map_err(|e| e.to_string())?;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let output = tokio::task::spawn_blocking(move || {
+            std::process::Command::new("xdotool")
+                .args(["mousemove", &x.to_string(), &y.to_string(), "click", "1"])
+                .output()
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err("Physical click on detached merge button failed".into());
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
     shell
         .eval("document.querySelector('[data-action=dock-main]:not(:disabled)')?.click()")
         .map_err(|e| e.to_string())?;
