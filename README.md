@@ -1,6 +1,6 @@
 # EX Shell
 
-**EX Shell (formerly Shell EX).** Published releases through v0.4.22 keep their original installer names. The next release will use the new brand; the existing application ID and saved connection data remain compatible.
+**EX Shell (formerly Shell EX).** Published releases through v0.4.22 keep their original installer names. Starting with v0.4.23, new installers use the EX Shell brand. The existing application ID, saved connection database and credential format remain unchanged. Because the visible application and installer names changed, check for an older separately installed application after upgrading.
 
 <img src="assets/ex-brand/icon.png" width="80" height="80" alt="EX Shell logo" />
 
@@ -20,7 +20,7 @@ Install the [latest stable release](https://github.com/xzcode/ex-shell/releases/
 | Windows (x64) | `.exe` (NSIS) |
 | Linux (x64) | `.deb` |
 
-The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/ex-shell/releases) and the [v0.4.22 release notes](docs/releases/v0.4.22.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
+The release page includes SHA-256 checksums and build provenance for each installer. See [all releases](https://github.com/xzcode/ex-shell/releases) and the [v0.4.23 release notes](docs/releases/v0.4.23.md). macOS builds use ad-hoc signing, not Apple notarization; Windows builds may display an unrecognized-publisher warning. The Linux package targets compatible Debian-based systems.
 
 ## Preview
 
@@ -46,6 +46,8 @@ Historical v0.2.0 browser preview (disconnected, using TEST-NET example hosts). 
 No product login, dedicated backend or monitoring agent is required. Configuration is stored locally; the app does not include telemetry or automatic configuration uploads. The default local credential store is designed for convenience, not protection against an attacker with access to your device and application files.
 
 The centered welcome workspace provides connection management, SSH configuration import, recent hosts and feature shortcuts. Opening a remote connection immediately creates a pending tab; connection errors stay in that tab with retry, edit and close actions. Detached workbenches also provide an explicit Merge back to main window action.
+
+Terminal paste opens an editable full-text preview for both single and multiple lines. Only the confirmed edited text is sent. The monitoring header shows the configured IP address or domain with a copy action. Disconnected SSH tabs support in-place reconnect.
 
 ## Getting started
 
