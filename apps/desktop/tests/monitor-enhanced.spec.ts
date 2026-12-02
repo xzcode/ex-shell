@@ -35,7 +35,8 @@ test("monitor filters, process sorting, and per-device histories use raw telemet
   expect(appendDiskHistory(first, [], 3000)).toEqual({});
 });
 
-test("detached monitor displays storage types, per-device I/O, CPU/RSS sorts and full process search", async ({ page }) => {
+test("detached monitor displays storage types, per-device I/O, CPU/RSS sorts and full process search", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read","clipboard-write"]);
   await page.addInitScript(({mounts, processes, device}) => {
     let count=0;
     Object.defineProperty(window, "isTauri", {value:true});
@@ -43,7 +44,7 @@ test("detached monitor displays storage types, per-device I/O, CPU/RSS sorts and
       metadata:{currentWindow:{label:"monitor"},currentWebview:{label:"monitor",windowLabel:"monitor"}},
       transformCallback:()=>1,
       invoke:async(cmd:string)=>{
-        if(cmd==="monitor_window_context") return {session:{id:"fixture",name:"Storage fixture"},theme:"black",monitorInterval:3,language:"zh-CN"};
+        if(cmd==="monitor_window_context") return {session:{id:"fixture",name:"Storage fixture",address:"server.example.test"},theme:"black",monitorInterval:3,language:"zh-CN"};
         if(cmd==="monitor_window_snapshot") {
           count++;
           return {
@@ -66,6 +67,9 @@ test("detached monitor displays storage types, per-device I/O, CPU/RSS sorts and
   await page.setViewportSize({width:760,height:900});
   await page.goto("/");
   const panel=page.locator(".detached-monitor-window .monitor-panel");
+  await expect(panel.locator(".monitor-host-address")).toHaveText("server.example.test");
+  await panel.getByRole("button",{name:"复制 IP 或域名",exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe("server.example.test");
   const storage=panel.locator(".storage-monitor");
   const rows=storage.locator("tbody tr");
   await expect(rows).toHaveCount(2);

@@ -15,7 +15,7 @@ export type ConnectionAttempt = {
 };
 
 export function attemptSession(attempt: ConnectionAttempt): Session {
-  return { id:attempt.id, hostId:attempt.host.id, name:attempt.name, local:false,
+  return { id:attempt.id, hostId:attempt.host.id, address:attempt.host.address, name:attempt.name, local:false,
     status:attempt.status === "queued" ? (attempt.replacesSessionId?"reconnecting":"connecting") : attempt.status, error:attempt.error,
     connectedAt:attempt.createdAt };
 }

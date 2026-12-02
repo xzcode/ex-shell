@@ -3,10 +3,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Activity, Cpu, MemoryStick, HardDrive, ArrowDown, ArrowUp,
   Clock3, Pause, Play, X, RefreshCw, Server, Network,
-  Gauge, Layers3, ShieldCheck, ExternalLink, PanelRight,
+  Gauge, Layers3, ShieldCheck, ExternalLink, PanelRight, Copy, Check,
 } from "lucide-react";
 import type { AppSettings, MonitorSnapshot, Notify, Session } from "./types";
 import { api, bytes, confirmAction, errorText } from "./api";
+import { writeClipboardText } from "./clipboard";
 import { Empty, ErrorBox, IconButton, Modal } from "./ui";
 import { MonitorChart } from "./MonitorChart";
 import { MonitorTable } from "./MonitorTable";
@@ -58,7 +59,7 @@ function MetricCard({ icon, label, percent, detail, available, status = "normal"
   );
 }
 export function MonitorPanel({ session, settings, notify, onClose, width, onDetach, onDock, docking = false, visible = true }: {
-  session: Pick<Session, "id" | "name" | "local" | "status"> | null;
+  session: Pick<Session, "id" | "name" | "local" | "status" | "address"> | null;
   settings: Pick<AppSettings, "monitorInterval">;
   width?: number;
   onDetach?: () => void;
@@ -88,6 +89,13 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
   const inFlight = useRef<{ id: string; detached: boolean; started: number; promise: Promise<MonitorSnapshot> } | null>(null);
   const remote = session && !session.local && session.status === "connected" ? session : null;
   const detached = !!onDock;
+  const address=remote?.address?.trim() || "";
+  const [copiedAddress,setCopiedAddress]=useState("");
+  useEffect(()=>{
+    if(!copiedAddress)return;
+    const timer=setTimeout(()=>setCopiedAddress(""),1500);
+    return()=>clearTimeout(timer);
+  },[copiedAddress]);
 
   useEffect(() => {
     setSnapshot(null);
@@ -218,7 +226,10 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
         <div className="monitor-body scroll-area">
           <div className="monitor-identity">
             <span className="status-dot connected" />
-            <strong title={snapshot?.hostname || remote.name}>{snapshot?.hostname || remote.name}</strong>
+            <strong className="monitor-host-address" title={address||remote.name}>{address||"—"}</strong>
+            <IconButton title={tr(copiedAddress===address&&address?"已复制地址":"复制 IP 或域名")} disabled={!address}
+              onClick={()=>void writeClipboardText(address).then(()=>setCopiedAddress(address)).catch(error=>notify(errorText(error),"error"))}>
+              {copiedAddress===address&&address?<Check size={13}/>:<Copy size={13}/>} </IconButton>
             <span className="monitor-identity-protocol"><ShieldCheck size={12} /> SSH</span>
             {lastUpdated && <small>{tr("最近采样")}{" "}{new Date(lastUpdated).toLocaleTimeString(getLocale())}</small>}
           </div>
@@ -227,6 +238,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
             <section className="monitor-card">
               <h4><Server size={13} />{" "}{tr("系统信息")}</h4>
               <dl>
+                <dt>{tr("主机名")}</dt><dd title={snapshot?.hostname||""}>{snapshot?.hostname||"—"}</dd>
                 <dt>{tr("系统")}</dt><dd title={snapshot?.os || ""}>{snapshot?.os || tr("正在读取…")}</dd>
                 <dt>{tr("内核")}</dt><dd title={snapshot?.kernel || ""}>{snapshot?.kernel || "—"}</dd>
                 <dt>CPU</dt><dd>{snapshot?.cpuCores ? snapshot.cpuCores + tr(" 核") : "—"}</dd>

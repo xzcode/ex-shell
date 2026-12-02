@@ -53,6 +53,8 @@ export type TerminalEvent =
 export type Session = {
   id: string;
   hostId: string | null;
+  /** Configured SSH endpoint, retained with this transport. */
+  address?: string;
   name: string;
   local: boolean;
   status: string;

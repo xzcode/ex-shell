@@ -84,6 +84,8 @@ fn valid_session_id(id: &str, local: bool) -> bool {
 pub struct SessionInfo {
     id: String,
     host_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    address: Option<String>,
     name: String,
     local: bool,
     status: String,
@@ -481,7 +483,7 @@ impl NativeWorkspaces {
         let session = connected
             .iter()
             .find(|info| group.active.as_ref() == Some(&info.id))
-            .map(|info| (info.id.clone(), info.name.clone()));
+            .map(|info| (info.id.clone(), info.name.clone(), info.address.clone()));
         Ok(Some(super::monitor_window::MonitorContext::for_workbench(
             label.to_owned(),
             session,
@@ -1778,6 +1780,7 @@ mod tests {
         let make = |id: &str| SessionInfo {
             id: id.into(),
             host_id: None,
+            address: None,
             name: id.into(),
             local: true,
             status: "connected".into(),

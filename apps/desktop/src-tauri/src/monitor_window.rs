@@ -13,6 +13,8 @@ pub const LABEL: &str = "monitor";
 pub struct MonitorSession {
     id: String,
     name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    address: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -32,13 +34,13 @@ impl MonitorContext {
     #[cfg(feature = "native-workbench")]
     pub(crate) fn for_workbench(
         owner_window: String,
-        session: Option<(String, String)>,
+        session: Option<(String, String, Option<String>)>,
         session_ids: Vec<String>,
         settings: &shell_ex_core::models::AppSettings,
         language: String,
     ) -> Self {
         Self {
-            session: session.map(|(id, name)| MonitorSession { id, name }),
+            session: session.map(|(id, name, address)| MonitorSession { id, name, address }),
             session_ids,
             theme: settings.theme.clone(),
             monitor_interval: settings.monitor_interval,
@@ -256,6 +258,7 @@ mod tests {
             session: Some(MonitorSession {
                 id: "fixture".into(),
                 name: "Host".into(),
+                address: Some("192.0.2.10".into()),
             }),
             session_ids: vec!["fixture".into()],
             theme: "black".into(),

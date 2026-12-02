@@ -5,7 +5,7 @@ import { MonitorPanel } from "./MonitorPanel";
 import { defaultSettings, type AppSettings } from "./types";
 
 export type MonitorWindowContext = {
-  session: { id: string; name: string } | null;
+  session: { id: string; name: string; address?: string } | null;
   sessionIds?: string[];
   theme: AppSettings["theme"];
   monitorInterval: number;
@@ -17,7 +17,7 @@ export type MonitorWindowContext = {
 export function DetachedMonitor() {
   useLocale();
   const [context, setContext] = useState<MonitorWindowContext | null>(null);
-  const [seen, setSeen] = useState<Record<string, { id: string; name: string }>>({});
+  const [seen, setSeen] = useState<Record<string, { id: string; name: string; address?: string }>>({});
   const [error, setError] = useState("");
   const [docking, setDocking] = useState(false);
   const dockingRef = useRef(false);

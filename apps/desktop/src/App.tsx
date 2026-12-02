@@ -350,7 +350,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
   function monitorContext(): MonitorWindowContext {
     return {
       session: active && !active.local && active.status === "connected"
-        ? { id: active.id, name: active.name } : null,
+        ? { id: active.id, name: active.name, address: active.address } : null,
       sessionIds: monitorSessionIds,
       theme: settings.theme,
       monitorInterval: settings.monitorInterval,
@@ -394,7 +394,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
     // Follow the active SSH tab and saved visual preferences without any
     // additional server login or terminal connection.
     void api("monitor_window_update", { context: monitorContext() }).catch((e) => notify(errorText(e), "error"));
-  }, [monitorMode, ready, active?.id, active?.name, active?.status, active?.local, monitorSessionKey, settings.theme, settings.monitorInterval, locale, notify]);
+  }, [monitorMode, ready, active?.id, active?.name, active?.address, active?.status, active?.local, monitorSessionKey, settings.theme, settings.monitorInterval, locale, notify]);
   useEffect(() => {
     if (monitorMode !== "detached") return;
     let disposed = false;
@@ -778,7 +778,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
           const message = tr("连接已取消，但新会话未能关闭：{0}。请关闭此会话重试。", errorText(error));
           // Keep an actionable recovery tab, without restarting the cancelled connection.
           reconnecting.current.add(id);
-          const recovery:Session={id,hostId:host.id,name:attempt?.name||host.name,local:false,status:"error",error:message,terminalFailure:message,connectedAt:Date.now()};
+          const recovery:Session={id,hostId:host.id,address:host.address,name:attempt?.name||host.name,local:false,status:"error",error:message,terminalFailure:message,connectedAt:Date.now()};
           if(nativeWorkspaceMode){
             try { await registerNativeSession(recovery,undefined,false); }
             catch (registerError) { notify(errorText(registerError),"error"); }
@@ -796,7 +796,7 @@ export default function App({ nativeWorkspaceMode = false, windowId = "main" }: 
       if (!source && !attempt) sessionSequence.current.set(host.id, sequence);
       const tabName = attempt?.name || source?.name || (sequence === 1 ? host.name : `${host.name} (${sequence})`);
       const nextSession: Session = {
-        id, hostId:host.id, name:tabName, local:false, status:pending?.status || "connected",
+        id, hostId:host.id, address:host.address, name:tabName, local:false, status:pending?.status || "connected",
         error:pending?.error, connectedAt:Date.now(),
       };
       if(replacesSessionId)committingReconnect.current.add(replacesSessionId);

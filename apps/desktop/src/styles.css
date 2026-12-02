@@ -3499,3 +3499,9 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .native-reconnect-button { flex-shrink:0; white-space:nowrap; }
 
 .status-dot.disconnected, .status-dot.closed { background:var(--red); }
+
+/* Keep the configured address and its copy action visible, even in a narrow monitor. */
+.monitor-identity { gap:5px; flex-wrap:wrap; }
+.monitor-identity>.monitor-host-address { flex:1 1 75px; font-variant-numeric:tabular-nums; }
+.monitor-identity>.icon-button { flex:0 0 22px; width:22px; height:22px; margin-right:3px; }
+.monitor-identity-protocol { flex-shrink:0; }
