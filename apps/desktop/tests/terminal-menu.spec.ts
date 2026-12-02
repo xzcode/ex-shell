@@ -130,6 +130,7 @@ test("terminal context menu supports clipboard, safe multiline paste, find, buff
     el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
   });
   await expect(editor).toHaveValue("shortcut text");
+  await expect(editor).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(preview).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphaeditedthree\rfour");
@@ -155,4 +156,29 @@ test("terminal context menu supports clipboard, safe multiline paste, find, buff
   await action("恢复默认背景").click();
   await expect(page.locator(".terminal-view.visible")).not.toHaveClass(/has-background/);
   expect(await page.evaluate((key) => localStorage.getItem(key), TERMINAL_BACKGROUND_KEY)).toBeNull();
+  // Exercise actual xterm rendered row bounds, not just the outer CSS box.
+  const terminalFits=()=>canvas.evaluate(el=>{
+    const slot=el.closest(".terminal-slot")!.getBoundingClientRect();
+    const host=el.getBoundingClientRect();
+    const rows=el.querySelector(".xterm-rows")!.getBoundingClientRect();
+    const screen=el.querySelector(".xterm-screen")!.getBoundingClientRect();
+    const bar=el.closest(".workbench")?.querySelector(".panel-tabs")?.getBoundingClientRect();
+    return {fits:rows.bottom<=host.bottom+0.5&&screen.bottom<=host.bottom+0.5
+      &&host.bottom<=slot.bottom-7.5&&(!bar||slot.bottom<=bar.top+0.5),
+      rowCount:el.querySelectorAll(".xterm-rows>div").length};
+  });
+  const original=page.viewportSize()!;
+  for(const height of [683,720,791,640]){
+    await page.setViewportSize({width:original.width,height});
+    await expect.poll(async()=>(await terminalFits()).fits).toBe(true);
+  }
+  const beforeHide=(await terminalFits()).rowCount;
+  await page.getByRole("button",{name:"隐藏工具面板",exact:true}).click();
+  await expect.poll(async()=>(await terminalFits()).rowCount).toBeGreaterThan(beforeHide);
+  await expect.poll(async()=>(await terminalFits()).fits).toBe(true);
+  await page.getByRole("button",{name:"显示工具面板",exact:true}).click();
+  await expect.poll(async()=>(await terminalFits()).rowCount).toBe(beforeHide);
+  await expect.poll(async()=>(await terminalFits()).fits).toBe(true);
+  await page.setViewportSize(original);
+  await expect.poll(async()=>(await terminalFits()).fits).toBe(true);
 });

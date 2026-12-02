@@ -1045,9 +1045,15 @@ svg {
   overflow: hidden;
 }
 .terminal-canvas {
-  width: 100%;
-  height: 100%;
-  padding: 10px 6px 8px 12px;
+  /* FitAddon measures the parent CSS box, not its content box. */
+  position: absolute;
+  inset: 10px 6px 8px 12px;
+  width: auto;
+  height: auto;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 .xterm {
   height: 100%;
@@ -3269,7 +3275,7 @@ thead { background: var(--surface-table-head); }
   background-position: center; background-repeat: no-repeat; background-size: cover;
   opacity: .22;
 }
-.terminal-view.has-background .terminal-canvas { position: relative; }
+.terminal-view.has-background .terminal-canvas { position: absolute; }
 .terminal-view.has-background .xterm-viewport { background-color: transparent !important; }
 .terminal-context-menu { width: 228px; max-height: calc(100vh - 12px); }
 .terminal-context-menu button > span { display: flex; align-items: center; gap: 8px; }
@@ -3513,3 +3519,11 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .terminal-paste-editor { display:block; flex:1; min-height:70px; width:100%; resize:none; overflow:auto; white-space:pre; border:1px solid var(--border); border-radius:4px; background:var(--terminal); color:var(--text); font:12px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; padding:12px; tab-size:4; user-select:text; }
 .terminal-paste-warning { margin:0; color:var(--amber); display:flex; align-items:center; gap:6px; font-size:11px; flex-shrink:0; }
 .terminal-paste-modal .modal-footer { flex-wrap:wrap; }
+
+/* Preserve a complete terminal region while a saved tall tools panel shrinks. */
+.workbench { min-height:0; overflow:hidden; }
+.workspace-main { flex:1 0 160px; min-height:0; }
+.terminal-area { min-height:0; }
+.bottom-panel { flex:0 1 auto; min-height:36px; overflow:hidden; }
+.bottom-panel-content { overflow:hidden; }
+.native-session-view.terminal-only .workspace-main { flex:1 1 0; }

@@ -53,7 +53,7 @@ export function TerminalView({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
-  const fit = useRef<FitAddon | null>(null);
+  const scheduleFit = useRef<(() => void) | null>(null);
   const search = useRef<SearchAddon | null>(null);
   const ackController = useRef<TerminalAckController | null>(null);
   const current = useRef({
@@ -80,6 +80,7 @@ export function TerminalView({
   type PasteDraft = { original: string; value: string; target: Terminal; epoch: number };
   const [pastePreview,setPastePreview]=useState<PasteDraft|null>(null);
   const pendingPaste=useRef<PasteDraft|null>(null);
+  const pasteEditor=useRef<HTMLTextAreaElement>(null);
   const readingClipboard=useRef(false);
   const pasteEpoch=useRef(0);
   function updatePaste(draft:PasteDraft|null) {
@@ -101,6 +102,20 @@ export function TerminalView({
     updatePaste(null);
     return ()=>{pasteEpoch.current++;pendingPaste.current=null;};
   },[session.id,visible,session.status]);
+  const pasteOpen=!!pastePreview;
+  useLayoutEffect(()=>{
+    if(!pasteOpen)return;
+    pasteEditor.current?.focus();
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=="Escape"||!pendingPaste.current)return;
+      const modals=document.querySelectorAll(".modal");
+      if(!modals.item(modals.length-1)?.classList.contains("terminal-paste-modal"))return;
+      event.preventDefault();event.stopImmediatePropagation();cancelPaste();
+    };
+    // Capture before xterm can consume the key.
+    document.addEventListener("keydown",escape,true);
+    return()=>document.removeEventListener("keydown",escape,true);
+  },[pasteOpen]);
 
   function openSearch() {
     setSearching(true);
@@ -195,28 +210,52 @@ export function TerminalView({
     t.loadAddon(s);
     t.open(container.current);
     term.current = t;
-    fit.current = f;
     search.current = s;
-    const resize = () => {
-      if (
-        disposed ||
-        !container.current?.clientWidth ||
-        !container.current?.clientHeight
-      )
-        return;
-      f.fit();
-    };
-    const sizeEvent = t.onResize(({ cols, rows }) => {
-      if (!current.current.visible) return;
+    let resizeFrame = 0;
+    let sentGeometry = "";
+    const reportSize = () => {
+      if (disposed || !current.current.visible || current.current.status !== "connected") return;
+      const geometry = t.cols + "x" + t.rows;
+      if (geometry === sentGeometry) return;
+      sentGeometry = geometry;
       void api("terminal_resize", {
         sessionId: session.id,
-        cols,
-        rows,
+        cols: t.cols,
+        rows: t.rows,
         local: session.local,
-      }).catch(() => {});
-    });
+      }).catch(() => {
+        if (sentGeometry === geometry) sentGeometry = "";
+      });
+    };
+    const resize = () => {
+      if (disposed || resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        if (disposed || !current.current.visible || !container.current?.clientWidth || !container.current?.clientHeight) return;
+        // FitAddon measures the parent's CSS box. The host has no padding;
+        // the outer gutter cannot be counted as part of the last terminal row.
+        const pinned = t.buffer.active.viewportY === t.buffer.active.baseY;
+        const rows = t.rows, cols = t.cols;
+        f.fit();
+        if (pinned && (rows !== t.rows || cols !== t.cols)) t.scrollToBottom();
+        reportSize();
+      });
+    };
+    scheduleFit.current = resize;
+    const sizeEvent = t.onResize(reportSize);
     const observer = new ResizeObserver(resize);
     observer.observe(container.current);
+    window.addEventListener("resize", resize);
+    void document.fonts.ready.then(resize).catch(() => {});
+    document.fonts.addEventListener("loadingdone", resize);
+    let density = matchMedia("(resolution: " + window.devicePixelRatio + "dppx)");
+    function densityChanged() {
+      density.removeEventListener("change", densityChanged);
+      density = matchMedia("(resolution: " + window.devicePixelRatio + "dppx)");
+      density.addEventListener("change", densityChanged);
+      resize();
+    }
+    density.addEventListener("change", densityChanged);
     resize();
     const acknowledgements = new TerminalAckController({
       send: (sequence) =>
@@ -279,6 +318,7 @@ export function TerminalView({
     });
     t.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
+      if (pendingPaste.current) { event.preventDefault(); return false; }
       const key = event.key.toLowerCase();
       if ((event.metaKey || event.ctrlKey) && key === "f") {
         event.preventDefault();
@@ -313,6 +353,11 @@ export function TerminalView({
     const osc = t.parser.registerOscHandler(52, () => true);
     return () => {
       disposed = true;
+      cancelAnimationFrame(resizeFrame);
+      if (scheduleFit.current === resize) scheduleFit.current = null;
+      window.removeEventListener("resize", resize);
+      document.fonts.removeEventListener("loadingdone", resize);
+      density.removeEventListener("change", densityChanged);
       acknowledgements.dispose();
       ackController.current = null;
       observer.disconnect();
@@ -336,6 +381,7 @@ export function TerminalView({
       if (term.current) term.current.options.disableStdin = true;
       ackController.current?.dispose();
     }
+    if(session.status === "connected")scheduleFit.current?.();
   }, [session.status]);
   useEffect(() => {
     if (term.current) {
@@ -343,14 +389,14 @@ export function TerminalView({
       term.current.options.fontFamily = settings.fontFamily;
       term.current.options.scrollback = settings.scrollback;
       term.current.options.theme = displayTheme(settings.theme, background);
-      fit.current?.fit();
+      scheduleFit.current?.();
     }
   }, [settings, background]);
   useEffect(() => {
     if (visible) {
       requestAnimationFrame(() => {
-        fit.current?.fit();
-        term.current?.focus();
+        scheduleFit.current?.();
+        if (!pendingPaste.current) term.current?.focus();
       });
     }
   }, [visible]);
@@ -438,7 +484,7 @@ export function TerminalView({
             <button className="button secondary" onClick={cancelPaste}>{tr("取消")}</button>
             <button className="button primary" data-action="confirm-terminal-paste" disabled={!pastePreview.value} onClick={confirmPaste}>{tr("确认粘贴")}</button>
           </>}>
-          <textarea className="terminal-paste-editor" aria-label={tr("粘贴内容")} spellCheck={false}
+          <textarea ref={pasteEditor} className="terminal-paste-editor" aria-label={tr("粘贴内容")} spellCheck={false}
             autoCorrect="off" autoCapitalize="off" wrap="off" value={pastePreview.value.replace(/\r\n?/g,"\n")}
             onChange={event=>updatePaste({...pastePreview,value:event.target.value})}
             onKeyDown={event=>{
