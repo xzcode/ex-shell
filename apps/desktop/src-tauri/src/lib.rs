@@ -31,6 +31,7 @@ use zeroize::Zeroizing;
 
 mod editor_window;
 mod local_download;
+mod native_clipboard;
 mod monitor_window;
 #[cfg(feature = "native-workbench")]
 mod workspace_windows;
@@ -1264,6 +1265,8 @@ pub fn run() {
     }
     let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         workspace_enabled,
+        native_clipboard::native_clipboard_read_text,
+        native_clipboard::native_clipboard_write_text,
         editor_window::editor_window_enabled,
         editor_window::editor_window_open,
         editor_window::editor_window_count,

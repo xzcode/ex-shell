@@ -3505,3 +3505,11 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .monitor-identity>.monitor-host-address { flex:1 1 75px; font-variant-numeric:tabular-nums; }
 .monitor-identity>.icon-button { flex:0 0 22px; width:22px; height:22px; margin-right:3px; }
 .monitor-identity-protocol { flex-shrink:0; }
+
+/* Editable paste preview: full text, fixed controls, viewport-bounded scrolling. */
+.terminal-paste-modal { width: min(820px, calc(100vw - 48px)); height: min(520px, calc(100vh - 56px)); }
+.terminal-paste-modal .modal-header { flex-shrink:0; }
+.terminal-paste-modal .modal-content { display:flex; flex:1; flex-direction:column; gap:10px; min-height:0; }
+.terminal-paste-editor { display:block; flex:1; min-height:70px; width:100%; resize:none; overflow:auto; white-space:pre; border:1px solid var(--border); border-radius:4px; background:var(--terminal); color:var(--text); font:12px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; padding:12px; tab-size:4; user-select:text; }
+.terminal-paste-warning { margin:0; color:var(--amber); display:flex; align-items:center; gap:6px; font-size:11px; flex-shrink:0; }
+.terminal-paste-modal .modal-footer { flex-wrap:wrap; }

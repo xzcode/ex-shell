@@ -4,11 +4,12 @@ import { createPortal } from "react-dom";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
-import { Search, X, ChevronUp, ChevronDown, Copy, ClipboardPaste, Image, Eraser } from "lucide-react";
+import { Search, X, ChevronUp, ChevronDown, Copy, ClipboardPaste, Image, Eraser, AlertTriangle } from "lucide-react";
 import "@xterm/xterm/css/xterm.css";
 import type { TerminalEvent, AppSettings, Session, Notify } from "./types";
-import { api, confirmAction, errorText } from "./api";
-import { IconButton } from "./ui";
+import { api, errorText } from "./api";
+import { IconButton, Modal } from "./ui";
+import { readClipboardText, writeClipboardText } from "./clipboard";
 import { sendTerminalInput } from "./terminalInput";
 import { TerminalAckController } from "./terminalAck";
 import { terminalTheme } from "./themePalettes";
@@ -76,6 +77,24 @@ export function TerminalView({
   const menuRef = useRef<HTMLDivElement>(null);
   const backgroundInput = useRef<HTMLInputElement>(null);
   const background = useTerminalBackground();
+  type PasteDraft = { original: string; value: string; target: Terminal; epoch: number };
+  const [pastePreview,setPastePreview]=useState<PasteDraft|null>(null);
+  const pendingPaste=useRef<PasteDraft|null>(null);
+  const readingClipboard=useRef(false);
+  const pasteEpoch=useRef(0);
+  function updatePaste(draft:PasteDraft|null) {
+    pendingPaste.current=draft;
+    setPastePreview(draft);
+  }
+  function cancelPaste() { updatePaste(null); }
+  function pasteTargetValid(target:Terminal,epoch:number) {
+    return term.current===target && current.current.visible && current.current.status==="connected" && pasteEpoch.current===epoch;
+  }
+  useLayoutEffect(()=>{
+    pasteEpoch.current++;
+    updatePaste(null);
+    return ()=>{pasteEpoch.current++;pendingPaste.current=null;};
+  },[session.id,visible,session.status]);
 
   function openSearch() {
     setSearching(true);
@@ -83,32 +102,34 @@ export function TerminalView({
   }
   async function copyText(value: string) {
     if (!value) return;
-    try { await navigator.clipboard.writeText(value); }
+    try { await writeClipboardText(value); }
     catch { current.current.notify(tr("无法访问剪贴板，请使用系统复制快捷键。"), "error"); }
   }
-  async function pasteText(value: string, target: Terminal | null) {
-    if (!target || !value || term.current !== target
-      || !current.current.visible || current.current.status !== "connected") return;
-    if (current.current.settings.confirmMultilinePaste && /[\r\n]/.test(value)) {
-      if (!(await confirmAction(
-        tr("粘贴包含 {0} 行内容，可能直接执行多条命令。\n\n{1}{2}",
-          value.split(/\r\n|\r|\n/).length, value.slice(0, 600), value.length > 600 ? "…" : ""),
-        tr("确认多行粘贴"),
-      ))) return;
-    }
-    // Never paste into a terminal that was switched or closed during confirmation.
-    if (term.current === target && current.current.visible && current.current.status === "connected") {
-      target.focus();
-      target.paste(value);
-    }
+  function pasteText(value: string, target: Terminal | null, epoch=pasteEpoch.current) {
+    if (!target || !value || pendingPaste.current || !pasteTargetValid(target,epoch)) return;
+    // Preserve the clipboard verbatim; only the editable draft is sent on confirmation.
+    updatePaste({original:value,value,target,epoch});
   }
   async function pasteClipboard() {
     const target = term.current;
-    if (!target || current.current.status !== "connected") return;
-    let value: string;
-    try { value = await navigator.clipboard.readText(); }
-    catch { current.current.notify(tr("无法读取剪贴板，请使用系统粘贴快捷键。"), "error"); return; }
-    await pasteText(value, target);
+    const epoch=pasteEpoch.current;
+    if (!target || !pasteTargetValid(target,epoch) || readingClipboard.current || pendingPaste.current) return;
+    readingClipboard.current=true;
+    try {
+      const value=await readClipboardText();
+      if(pasteTargetValid(target,epoch))pasteText(value,target,epoch);
+    } catch {
+      if(pasteTargetValid(target,epoch))current.current.notify(tr("无法读取剪贴板，请使用系统粘贴快捷键。"),"error");
+    } finally { readingClipboard.current=false; }
+  }
+  function confirmPaste() {
+    const draft=pendingPaste.current;
+    if(!draft)return;
+    if(!pasteTargetValid(draft.target,draft.epoch)){cancelPaste();return;}
+    if(!draft.value)return;
+    updatePaste(null);
+    draft.target.focus();
+    draft.target.paste(draft.value);
   }
   function closeMenu(focus = false) {
     setMenu(null);
@@ -245,7 +266,7 @@ export function TerminalView({
     for (const e of pending.get(session.id) || []) consume(e);
     pending.delete(session.id);
     const data = t.onData((value) => {
-      if (!current.current.visible || current.current.status !== "connected") return;
+      if (!current.current.visible || current.current.status !== "connected" || pendingPaste.current) return;
       void sendTerminalInput(session.id, value, session.local).catch((e) =>
         current.current.notify(errorText(e), "error"),
       );
@@ -266,7 +287,7 @@ export function TerminalView({
       }
       // Ctrl+C remains a terminal interrupt. System paste still follows the
       // same confirmation path as the right-click menu.
-      if (!isMac && clipboardShortcut && key === "v") {
+      if (clipboardShortcut && key === "v") {
         event.preventDefault();
         void pasteClipboard().catch((e) => current.current.notify(errorText(e), "error"));
         return false;
@@ -274,11 +295,11 @@ export function TerminalView({
       return true;
     });
     const paste = (event: ClipboardEvent) => {
-      const value = event.clipboardData?.getData("text");
-      if (!value) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      void pasteText(value, t).catch((e) => current.current.notify(errorText(e), "error"));
+      if(pendingPaste.current||readingClipboard.current)return;
+      const value = event.clipboardData?.getData("text");
+      if(value)pasteText(value,t);
     };
     const element = container.current;
     element.addEventListener("paste", paste, true);
@@ -369,12 +390,11 @@ export function TerminalView({
             <span><Copy size={14} />{tr("复制")}</span><kbd>{copyShortcut}</kbd>
           </button>
           <button role="menuitem" disabled={session.status !== "connected"}
-            onClick={() => { closeMenu(true); void pasteClipboard().catch((e) => notify(errorText(e), "error")); }}>
+            onClick={() => { closeMenu(); void pasteClipboard().catch((e) => notify(errorText(e), "error")); }}>
             <span><ClipboardPaste size={14} />{tr("粘贴")}</span><kbd>{pasteShortcut}</kbd>
           </button>
           <button role="menuitem" disabled={!menu.selection || session.status !== "connected"}
-            onClick={() => { const text = menu.selection; closeMenu(true);
-              void pasteText(text, term.current).catch((e) => notify(errorText(e), "error")); }}>
+            onClick={() => { const text = menu.selection; closeMenu(); pasteText(text, term.current); }}>
             <span><ClipboardPaste size={14} />{tr("粘贴选中")}</span>
           </button>
           <div className="menu-divider" role="separator" />
@@ -402,6 +422,26 @@ export function TerminalView({
             catch (e) { notify(errorText(e), "error"); }
           }}><span><Image size={14} />{tr("恢复默认背景")}</span></button>}
         </div>, document.body)}
+      {pastePreview && visible && createPortal(
+        <Modal title={tr("粘贴预览")} subtitle={tr("编辑内容，确认后发送到当前终端。")}
+          wide className="terminal-paste-modal" onClose={cancelPaste}
+          footer={<>
+            <span className="footer-note">{tr("{0} 行 · {1} 字符",pastePreview.value.split(/\r\n|\r|\n/).length,pastePreview.value.length)}</span>
+            <button className="button secondary" onClick={()=>updatePaste({...pastePreview,value:pastePreview.original})}
+              disabled={pastePreview.value===pastePreview.original}>{tr("恢复原文")}</button>
+            <button className="button secondary" onClick={cancelPaste}>{tr("取消")}</button>
+            <button className="button primary" data-action="confirm-terminal-paste" disabled={!pastePreview.value} onClick={confirmPaste}>{tr("确认粘贴")}</button>
+          </>}>
+          <textarea className="terminal-paste-editor" aria-label={tr("粘贴内容")} spellCheck={false}
+            autoCorrect="off" autoCapitalize="off" wrap="off" value={pastePreview.value}
+            onChange={event=>updatePaste({...pastePreview,value:event.target.value})}
+            onKeyDown={event=>{
+              if((event.metaKey||event.ctrlKey)&&event.key==="Enter"){
+                event.preventDefault();event.stopPropagation();confirmPaste();
+              }
+            }}/>
+          {/[\r\n]/.test(pastePreview.value)&&<p className="terminal-paste-warning"><AlertTriangle size={14}/>{tr("包含换行符，粘贴后可能直接执行多条命令。")}</p>}
+        </Modal>,document.body)}
       {searching && (
         <div className="terminal-search">
           <Search size={14} />

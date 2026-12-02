@@ -293,12 +293,7 @@ export function SettingsDialog({
                 <br />
                 Hello, Jojo
               </div>
-              <Toggle
-                checked={form.confirmMultilinePaste}
-                onChange={(v) => set("confirmMultilinePaste", v)}
-                label={tr("多行粘贴前确认")}
-                description={tr("避免剪贴板中的多条命令被意外执行。")}
-              />
+              <p className="settings-hint">{tr("终端粘贴始终先显示可编辑预览，确认后才发送。")}</p>
             </>
           )}
           {tab === "behavior" && (

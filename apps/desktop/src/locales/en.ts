@@ -886,5 +886,16 @@ export const en: Readonly<Record<string, string>> = {
   "重新连接 {0}": "Reconnect {0}",
   "复制 IP 或域名": "Copy IP address or domain",
   "已复制地址": "Address copied",
-  "主机名": "Hostname"
+  "主机名": "Hostname",
+  "粘贴预览": "Paste preview",
+  "编辑内容，确认后发送到当前终端。": "Edit the content, then confirm to send it to the current terminal.",
+  "粘贴内容": "Paste content",
+  "确认粘贴": "Confirm paste",
+  "恢复原文": "Restore original",
+  "{0} 行 · {1} 字符": "{0} lines · {1} characters",
+  "包含换行符，粘贴后可能直接执行多条命令。": "Contains line breaks; pasting may execute multiple commands.",
+  "终端粘贴始终先显示可编辑预览，确认后才发送。": "Terminal paste always opens an editable preview and sends only after confirmation.",
+  "无法读取系统剪贴板。": "Could not read the system clipboard.",
+  "无法写入系统剪贴板。": "Could not write to the system clipboard.",
+  "当前平台不支持此原生剪贴板接口。": "This native clipboard interface is not supported on the current platform."
 };

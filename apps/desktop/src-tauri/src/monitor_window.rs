@@ -113,7 +113,10 @@ pub fn command_allowed(label: &str, command: &str) -> bool {
         || (label == LABEL
             && matches!(
                 command,
-                "monitor_window_context" | "monitor_window_snapshot" | "monitor_window_dock"
+                "monitor_window_context"
+                    | "monitor_window_snapshot"
+                    | "monitor_window_dock"
+                    | "native_clipboard_write_text"
             ))
 }
 
