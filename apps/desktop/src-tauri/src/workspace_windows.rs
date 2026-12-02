@@ -14,8 +14,8 @@ use std::{
 use tauri::{
     ipc::{Channel, InvokeBody},
     webview::WebviewBuilder,
-    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, State,
-    Webview, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, PhysicalPosition,
+    PhysicalSize, Rect, State, Webview, WebviewUrl, WebviewWindowBuilder,
 };
 
 const MAIN: &str = "main";
@@ -230,6 +230,23 @@ impl Group {
         if self.secondary() != previous_secondary.as_deref() {
             self.split_area = None;
         }
+    }
+    fn replace(&mut self, old: &str, id: String, select: bool) -> Result<()> {
+        if self.tabs.contains(&id) {
+            return Err(failure("Replacement session already exists"));
+        }
+        let index = self
+            .tabs
+            .iter()
+            .position(|tab| tab == old)
+            .ok_or_else(|| failure("Reconnect source no longer exists"))?;
+        let was_active = self.active.as_deref() == Some(old);
+        self.tabs[index] = id.clone();
+        if was_active || select {
+            self.active = Some(id);
+        }
+        self.split_area = None;
+        Ok(())
     }
     fn insert(&mut self, id: String, before: Option<&str>) -> Result<()> {
         if before == Some(id.as_str()) {
@@ -635,6 +652,9 @@ impl NativeWorkspaces {
         let Some((id, route)) = Self::session_for_view(&r, label) else {
             return false;
         };
+        if command == "workspace_native_request_reconnect" {
+            return !route.local;
+        }
         if matches!(
             command,
             "workspace_native_context"
@@ -1204,17 +1224,34 @@ pub async fn workspace_native_register(
         return Err(failure("Invalid workspace registration"));
     }
     let id = session.id.clone();
-    {
+    let old_owner = {
         let mut r = coordinator.lock()?;
-        if let Some(old) = &replaces_session_id {
-            if !r
+        let old_owner = if let Some(old) = &replaces_session_id {
+            let old_route = r
                 .routes
                 .get(old)
-                .is_some_and(|route| route.window == label && route.info.is_some())
+                .filter(|route| route.window == label && !route.local && !route.dirty)
+                .ok_or_else(|| failure("Reconnect source is unavailable or has unsaved changes"))?;
+            let info = old_route
+                .info
+                .as_ref()
+                .ok_or_else(|| failure("Reconnect source is not registered"))?;
+            if old == &id
+                || session.local
+                || info.host_id != session.host_id
+                || info.host_id.is_none()
+                || !matches!(
+                    info.status.as_str(),
+                    "disconnected" | "closed" | "error" | "failed"
+                )
+                || !r.groups[&label].tabs.contains(old)
             {
-                return Err(failure("Reconnect source belongs to a different window"));
+                return Err(failure("Invalid reconnect source"));
             }
-        }
+            Some(old_route.owner.clone())
+        } else {
+            None
+        };
         let route = r
             .routes
             .get_mut(&id)
@@ -1232,7 +1269,8 @@ pub async fn workspace_native_register(
             session.error = error;
         }
         route.info = Some(session);
-    }
+        old_owner
+    };
     let window = app
         .get_window(&label)
         .ok_or_else(|| failure("Source native window is missing"))?;
@@ -1249,6 +1287,9 @@ pub async fn workspace_native_register(
     }
     let child = child.unwrap();
     let _ = child.hide();
+    if let (Some(old), Some(owner)) = (&replaces_session_id, old_owner) {
+        owner.close(old.clone()).await?;
+    }
     {
         let mut r = coordinator.lock()?;
         let active = r.groups.get(&label).and_then(|group| group.active.clone());
@@ -1260,18 +1301,34 @@ pub async fn workspace_native_register(
             .groups
             .get_mut(&label)
             .ok_or_else(|| failure("Window closed during registration"))?;
-        group.insert(id.clone(), replaces_session_id.as_deref())?;
         let select = activate.unwrap_or_else(|| {
             replaces_session_id
                 .as_ref()
                 .map_or(true, |old| active.as_ref() == Some(old))
         });
-        if (select || active.is_none()) && !protected {
-            group.set_active(id);
+        if let Some(old) = &replaces_session_id {
+            group.replace(old, id, select && !protected)?;
+            r.routes.remove(old);
+            r.retired.insert(old.clone());
+        } else {
+            group.insert(id.clone(), None)?;
+            if (select || active.is_none()) && !protected {
+                group.set_active(id);
+            }
         }
         r.revision = r.revision.wrapping_add(1);
     }
-    coordinator.apply(&app, &label)?;
+    if let Some(old) = &replaces_session_id {
+        if let Some(view) = app.get_webview(&view_label(old)) {
+            let _ = view.hide();
+            let _ = view.close();
+        }
+        if let Err(error) = coordinator.apply(&app, &label) {
+            coordinator.report_error(&label, error.message);
+        }
+    } else {
+        coordinator.apply(&app, &label)?;
+    }
     coordinator.snapshot(&label)
 }
 
@@ -1488,6 +1545,32 @@ pub async fn workspace_native_split_geometry(
         owner
     };
     coordinator.apply(&app, &owner)
+}
+
+#[tauri::command]
+pub fn workspace_native_request_reconnect(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    let (id, window) = {
+        let r = state.workbenches.lock()?;
+        let (id, route) = NativeWorkspaces::session_for_view(&r, webview.label())
+            .ok_or_else(|| failure("Workspace renderer is not registered"))?;
+        let info = route.info.as_ref().unwrap();
+        if route.local
+            || info.host_id.is_none()
+            || !matches!(
+                info.status.as_str(),
+                "disconnected" | "closed" | "failed" | "error"
+            )
+        {
+            return Err(failure("Only a disconnected SSH session can reconnect"));
+        }
+        (id.to_owned(), route.window.clone())
+    };
+    app.emit_to(EventTarget::webview(window), "workspace-reconnect-request", id)
+        .map_err(native_error)
 }
 
 #[tauri::command]
@@ -1833,6 +1916,22 @@ mod tests {
         });
         let area = group.view_area("a").unwrap();
         assert_eq!((area.y, area.height), (80.0, 580.0));
+    }
+
+    #[test]
+    fn replacement_keeps_slot_and_selection_without_duplicate_tabs() {
+        let mut group = Group::new("Fixture".into());
+        for id in ["a", "b", "c"] {
+            group.insert(id.into(), None).unwrap();
+        }
+        group.set_active("c".into());
+        group.replace("b", "new-b".into(), false).unwrap();
+        assert_eq!(group.tabs, ["a", "new-b", "c"]);
+        assert_eq!(group.active.as_deref(), Some("c"));
+        group.replace("c", "new-c".into(), false).unwrap();
+        assert_eq!(group.active.as_deref(), Some("new-c"));
+        assert!(group.replace("missing", "d".into(), true).is_err());
+        assert!(group.replace("a", "new-b".into(), true).is_err());
     }
 
     #[test]

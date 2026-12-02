@@ -3494,3 +3494,6 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .native-workbench-shell>.session-bar { position:relative; flex:0 0 38px; min-height:38px; max-height:38px; overflow:hidden; }
 .native-workbench-shell>.session-bar>.dock-main-button { height:28px; min-height:28px; white-space:nowrap; flex-shrink:0; }
 .native-workbench-shell>.session-bar>.icon-button { flex-shrink:0; }
+
+.session-tab .tab-reconnect { opacity:1; color:var(--amber); margin-left:0; flex-shrink:0; }
+.native-reconnect-button { flex-shrink:0; white-space:nowrap; }

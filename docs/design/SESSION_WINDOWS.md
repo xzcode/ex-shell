@@ -110,3 +110,7 @@ The first live session is always given a native active slot even when its attemp
 ### v0.4.22 release verification
 
 Development commit `01f71921a8a2135d8cf72a1362329720111a7853` passed Verify (46596964039) and Native workbench integration (46596964047, including the successful macOS retry). The versioned master commit is subject to the exact-source release gate and three-platform packaging. Physical macOS/Windows mixed-DPI docking and Wayland remain device acceptance items, not claims established by browser fixtures or native local PTY tests.
+
+### v0.4.23 workbench fixes (development)
+
+Use pinned EX Brand V1.0 artwork in the shell title, welcome screen and About. Detached macOS windows use the same integrated title bar and scoped dragging capability as main. Child bounds are applied atomically and clamped below the tab bar. Native reconnect requests derive the session and owning shell from the trusted renderer label; that shell runs the existing SSH trust and credential workflow. A reconnect overlays its original tab until success, when the native registry replaces the old disconnected session in its existing slot, closes its old renderer, and preserves unrelated sessions. Failed or cancelled attempts retain the old slot. Physical macOS acceptance remains separate from automated native smoke tests.

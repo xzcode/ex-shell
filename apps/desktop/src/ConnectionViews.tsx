@@ -11,12 +11,23 @@ export type ConnectionAttempt = {
   stage: string;
   error?: string;
   createdAt: number;
+  replacesSessionId?: string;
 };
 
 export function attemptSession(attempt: ConnectionAttempt): Session {
   return { id:attempt.id, hostId:attempt.host.id, name:attempt.name, local:false,
-    status:attempt.status === "queued" ? "connecting" : attempt.status, error:attempt.error,
+    status:attempt.status === "queued" ? (attempt.replacesSessionId?"reconnecting":"connecting") : attempt.status, error:attempt.error,
     connectedAt:attempt.createdAt };
+}
+
+export function mergePendingTabs(sessions: readonly Session[], pending: readonly Session[]): Session[] {
+  const ids=new Set(sessions.map(session=>session.id));
+  const byId=new Map(pending.map(session=>[session.id,session]));
+  return [...sessions.map(session=>byId.get(session.id)??session),...pending.filter(session=>!ids.has(session.id))];
+}
+
+export function canReconnect(session: Session | undefined): boolean {
+  return !!session && !session.local && !!session.hostId && ["disconnected","closed","error","failed"].includes(session.status);
 }
 
 export function WorkspaceWelcome({recent,onManage,onCreate,onImport,onConnect,canImport}:{

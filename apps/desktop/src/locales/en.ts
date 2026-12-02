@@ -881,5 +881,7 @@ export const en: Readonly<Record<string, string>> = {
   "连接已取消或未完成。": "The connection was cancelled or did not complete.",
   "连接配置不存在，请重新创建连接。": "Connection configuration no longer exists. Create a new connection.",
   "连接已取消，但新会话未能关闭：{0}。请关闭此会话重试。": "Connection cancelled, but the new session could not be closed: {0}. Close that session and retry.",
-  "关闭 Tab": "Close tab"
+  "关闭 Tab": "Close tab",
+  "正在替换会话，请稍后再操作。": "Replacing the session. Please wait before another action.",
+  "重新连接 {0}": "Reconnect {0}"
 };

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { Channel } from "@tauri-apps/api/core";
-import { ArrowDownUp, ArrowLeftToLine, Code2, Columns2, Container, Folder, Maximize2, Network, PanelBottom, PanelLeft, Plus, Rows2, X } from "lucide-react";
+import { ArrowDownUp, ArrowLeftToLine, Code2, RefreshCw, Columns2, Container, Folder, Maximize2, Network, PanelBottom, PanelLeft, Plus, Rows2, X } from "lucide-react";
 import { tr, useLocale } from "./i18n";
 import { api, errorText } from "./api";
 import { SessionTabStrip } from "./SessionTabStrip";
+import { canReconnect, mergePendingTabs } from "./ConnectionViews";
 import { TerminalView, receiveTerminalEvent } from "./TerminalView";
 import { FilePanel } from "./FilePanel";
 import { MonitorPanel } from "./MonitorPanel";
@@ -34,9 +35,10 @@ const tools = [
   { id: "docker", name: "Docker", icon: Container },
 ];
 
-export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onNew, onMove, onSplit, notify, connecting, pendingTabs=[], pendingId, welcome, connectionPanel }: {
+export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onNew, onMove, onSplit, onReconnect, notify, connecting, pendingTabs=[], pendingId, welcome, connectionPanel }: {
   snapshot: NativeWindowSnapshot; windowId: string;
   onSelect: (id: string) => void; onClose: (session: Session) => void; onNew: () => void;
+  onReconnect: (id:string)=>void;
   onMove: (id: string, target: string | null, before: string | null, dropPoint?: {x:number;y:number}) => void;
   onSplit: (split: Workspace["split"]) => void;
   notify: Notify; connecting: number;
@@ -115,8 +117,8 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
   }, []);
   return <div ref={root} className={"native-workbench-shell"+(pendingId?" pending-connection-selected":"")}>
     <div className="session-bar">
-      <SessionTabStrip sessions={[...snapshot.sessions,...pendingTabs]} activeId={pendingId||snapshot.activeId} pendingIds={new Set(pendingTabs.map(tab=>tab.id))}
-        onSelect={onSelect} onClose={onClose} onReorder={(id,before) => onMove(id, windowId, before)}
+      <SessionTabStrip sessions={mergePendingTabs(snapshot.sessions,pendingTabs)} activeId={pendingId||snapshot.activeId} pendingIds={new Set(pendingTabs.map(tab=>tab.id))}
+        onSelect={onSelect} onClose={onClose} onReconnect={onReconnect} onReorder={(id,before) => onMove(id, windowId, before)}
         onDetach={(id,point) => onMove(id, null, null, point)} onMove={(id,target) => onMove(id,target,null)}
         windows={snapshot.windows.filter(w => w.id !== windowId)}/>
       {windowId !== "main" && snapshot.windows.some(w => w.id === "main") && <button
@@ -298,7 +300,13 @@ export function NativeSessionWorkspace() {
           <div className={"terminal-area"+(showSplit?" split-"+context.split:"")}><div className="terminal-slot primary">
             <TerminalView session={session} settings={settings} visible={visible && (active || !!terminalOnly)} notify={notify}
               onTransportFailure={(_id,message) => void api("workspace_native_failure",{message}).catch(e => notify(errorText(e),"error"))}/>
-            {session.status !== "connected" && <div className="disconnected-banner">{session.error || tr("连接中断")}</div>}
+            {session.status !== "connected" && <div className="disconnected-banner">
+              <span>{session.error?tr(session.error):tr("连接中断")}</span>
+              {canReconnect(session)&&<button className="button secondary small native-reconnect-button" data-action="reconnect-session"
+                onClick={()=>void api("workspace_native_request_reconnect").catch(error=>notify(errorText(error),"error"))}>
+                <RefreshCw size={14}/>{tr("重新连接")}
+              </button>}
+            </div>}
           </div>{showSplit && <div ref={splitGap} className="terminal-slot secondary native-split-gap" aria-hidden="true"/>}</div>
         </section></div>
         {layout.filesVisible && !terminalOnly && <div className="resize-handle horizontal" role="separator" aria-label={tr("调整文件面板高度")} onPointerDown={resizeTools}/>}

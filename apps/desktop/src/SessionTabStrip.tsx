@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { LoaderCircle, TerminalSquare, X } from "lucide-react";
+import { LoaderCircle, RefreshCw, TerminalSquare, X } from "lucide-react";
 import { tr } from "./i18n";
 import type { Session } from "./types";
 import { TAB_DRAG_THRESHOLD, tabDropTarget } from "./workspaceTabs";
+import { canReconnect } from "./ConnectionViews";
 
 type Drag = { id: string; name: string; pointerId: number; startX: number; startY: number; x: number; y: number; moved: boolean; node: HTMLElement };
 type Preview = ReturnType<typeof tabDropTarget> & { id: string; name: string; x: number; y: number; top: number; height: number };
 
-export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReorder, onDetach, onMove, windows = [], pendingIds }: {
+export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReorder, onDetach, onMove, windows = [], pendingIds, onReconnect }: {
   sessions: readonly Session[];
   activeId: string | null;
   onSelect: (id: string) => void;
@@ -18,6 +19,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
   onMove?: (id: string, target: string) => void;
   windows?: {id:string;title:string}[];
   pendingIds?: ReadonlySet<string>;
+  onReconnect?: (id:string)=>void;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const candidate = useRef<Drag | null>(null);
@@ -27,6 +29,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
   const detach = useRef(onDetach);
   detach.current = onDetach;
   const [menu, setMenu] = useState<{id:string;x:number;y:number} | null>(null);
+  const menuSession=menu?sessions.find(session=>session.id===menu.id):undefined;
   useEffect(() => {
     if (!menu) return;
     const close = (e: PointerEvent) => { if (!(e.target instanceof Element) || !e.target.closest(".session-tab-menu")) setMenu(null); };
@@ -154,7 +157,7 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
       sessions.map((session, index) => <div key={session.id} data-session-tab-id={session.id}
         className={"session-tab" + (session.id === activeId ? " selected" : "") + (preview?.id === session.id ? " dragging" : "")}
         tabIndex={0} onPointerDown={event => start(event, session)} onClick={() => onSelect(session.id)}
-        onContextMenu={event => { if (onMove && !pendingIds?.has(session.id)) { event.preventDefault(); setMenu({id:session.id,x:event.clientX,y:event.clientY}); } }}
+        onContextMenu={event => { if ((onMove&&!pendingIds?.has(session.id))||(onReconnect&&canReconnect(session))) { event.preventDefault(); setMenu({id:session.id,x:event.clientX,y:event.clientY}); } }}
         onKeyDown={event => {
           if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(session.id); }
@@ -169,6 +172,8 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
         {pendingIds?.has(session.id)&&session.status!=="failed"?<LoaderCircle className="spin pending-tab-icon" size={12}/>:<span className={"status-dot " + session.status} />}<span>{session.name}</span>
         {pendingIds?.has(session.id)&&<small className="pending-tab-label">{tr(session.status==="failed"?"连接失败":session.status==="reconnecting"?"重连中":"连接中")}</small>}
         {session.local && <small>{tr("本地")}</small>}
+        {onReconnect&&canReconnect(session)&&<button className="tab-reconnect" data-action="tab-reconnect"
+          title={tr("重新连接")} aria-label={tr("重新连接 {0}",session.name)} onClick={event=>{event.stopPropagation();onReconnect(session.id);}}><RefreshCw size={12}/></button>}
         <button aria-label={tr("关闭 {0}", session.name)} onClick={event => { event.stopPropagation(); onClose(session); }}><X size={12}/></button>
       </div>)}
     {preview && createPortal(<>
@@ -179,9 +184,12 @@ export function SessionTabStrip({ sessions, activeId, onSelect, onClose, onReord
         <span>{preview.name}</span>{preview.outside && <small>{tr(onDetach ? "拖到其他窗口标签栏合并，或松开分离" : "移回标签栏继续排序")}</small>}
       </div>
     </>, document.body)}
-    {menu && onMove && createPortal(<div className="context-menu session-tab-menu" style={{position:"fixed",left:Math.max(4,Math.min(menu.x,window.innerWidth-230)),top:Math.max(4,Math.min(menu.y,window.innerHeight-200))}}>
-      <button data-window-target="new" onClick={() => { const id=menu.id;setMenu(null);onMove(id,"new"); }}>{tr("分离到新窗口")}</button>
-      {windows.map(w => <button key={w.id} data-window-target={w.id} onClick={() => { const id=menu.id;setMenu(null);onMove(id,w.id); }}>{w.id === "main" ? tr("合并回主窗口") : tr("移动到 {0}",w.title)}</button>)}
+    {menu && menuSession && createPortal(<div className="context-menu session-tab-menu" style={{position:"fixed",left:Math.max(4,Math.min(menu.x,window.innerWidth-230)),top:Math.max(4,Math.min(menu.y,window.innerHeight-200))}}>
+      {onReconnect&&canReconnect(menuSession)&&<button data-action="menu-reconnect" onClick={()=>{setMenu(null);onReconnect(menu.id);}}><RefreshCw size={13}/>{tr("重新连接")}</button>}
+      {onMove&&!pendingIds?.has(menu.id)&&<>
+        <button data-window-target="new" onClick={() => { const id=menu.id;setMenu(null);onMove(id,"new"); }}>{tr("分离到新窗口")}</button>
+        {windows.map(w => <button key={w.id} data-window-target={w.id} onClick={() => { const id=menu.id;setMenu(null);onMove(id,w.id); }}>{w.id === "main" ? tr("合并回主窗口") : tr("移动到 {0}",w.title)}</button>)}
+      </>}
     </div>,document.body)}
   </div>;
 }
