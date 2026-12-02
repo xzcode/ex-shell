@@ -1826,6 +1826,8 @@ mod tests {
             "workspace_native_request_reconnect",
             &args("a", true)
         ));
+        assert!(!state.authorize("main", "native_clipboard_read_text", &args("a", true)));
+        assert!(!state.authorize("unregistered-window", "native_clipboard_read_text", &args("a", true)));
         assert!(!state.authorize("main", "terminal_ack", &args("a", true)));
         assert!(state.authorize("main", "session_close", &args("a", true)));
         assert!(!state.authorize("unregistered-window", "session_close", &args("a", true)));

@@ -285,8 +285,8 @@ export function TerminalView({
         void copyText(t.getSelection());
         return false;
       }
-      // Ctrl+C remains a terminal interrupt. System paste still follows the
-      // same confirmation path as the right-click menu.
+      // Ctrl+C remains a terminal interrupt. Keyboard and context-menu paste
+      // both use the same editable confirmation.
       if (clipboardShortcut && key === "v") {
         event.preventDefault();
         void pasteClipboard().catch((e) => current.current.notify(errorText(e), "error"));
@@ -433,7 +433,7 @@ export function TerminalView({
             <button className="button primary" data-action="confirm-terminal-paste" disabled={!pastePreview.value} onClick={confirmPaste}>{tr("确认粘贴")}</button>
           </>}>
           <textarea className="terminal-paste-editor" aria-label={tr("粘贴内容")} spellCheck={false}
-            autoCorrect="off" autoCapitalize="off" wrap="off" value={pastePreview.value}
+            autoCorrect="off" autoCapitalize="off" wrap="off" value={pastePreview.value.replace(/\r\n?/g,"\n")}
             onChange={event=>updatePaste({...pastePreview,value:event.target.value})}
             onKeyDown={event=>{
               if((event.metaKey||event.ctrlKey)&&event.key==="Enter"){

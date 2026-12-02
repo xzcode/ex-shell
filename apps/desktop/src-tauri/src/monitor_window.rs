@@ -287,10 +287,12 @@ mod tests {
             "monitor_window_context",
             "monitor_window_snapshot",
             "monitor_window_dock",
+            "native_clipboard_write_text",
         ] {
             assert!(command_allowed(LABEL, cmd));
         }
         for cmd in [
+            "native_clipboard_read_text",
             "hosts_list",
             "host_secret_status",
             "host_save",

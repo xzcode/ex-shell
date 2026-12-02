@@ -6,7 +6,8 @@ test.use({ locale: "zh-CN" });
 test("terminal context menu supports clipboard, safe multiline paste, find, buffer clear and local wallpaper", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.addInitScript(() => {
-    let callback = 0, channelId = 0, eventIndex = 0, allowPaste = false, confirmations = 0;
+    let callback = 0, channelId = 0, eventIndex = 0, nativeReads = 0, nativeWrites = 0;
+    Object.defineProperty(navigator,"platform",{get:()=>"MacIntel"});
     const handlers = new Map<number, (raw: unknown) => void>();
     const writes: string[] = [];
     Object.defineProperty(window, "isTauri", { value: true });
@@ -29,7 +30,8 @@ test("terminal context menu supports clipboard, safe multiline paste, find, buff
             eventIndex = 0;
             return "local-fixture";
           case "terminal_write": writes.push(atob(args.data)); return null;
-          case "plugin:dialog|message": confirmations++; return allowPaste ? "确认" : "取消";
+          case "native_clipboard_read_text": nativeReads++; return navigator.clipboard.readText();
+          case "native_clipboard_write_text": nativeWrites++; await navigator.clipboard.writeText(args.text); return null;
           case "plugin:event|listen": return ++callback;
           default: return null;
         }
@@ -42,8 +44,8 @@ test("terminal context menu supports clipboard, safe multiline paste, find, buff
         },
       }),
       writes: () => writes.join(""),
-      confirmations: () => confirmations,
-      allowPaste: () => { allowPaste = true; },
+      nativeReads: () => nativeReads,
+      nativeWrites: () => nativeWrites,
     }});
   });
   await page.goto("/");
@@ -75,22 +77,43 @@ test("terminal context menu supports clipboard, safe multiline paste, find, buff
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("alpha");
   await page.mouse.dblclick(box.x + 12, box.y + box.height / 2);
   await page.mouse.click(box.x + 12, box.y + box.height / 2, { button: "right" });
+  const preview=page.getByRole("dialog",{name:"粘贴预览",exact:true});
+  const editor=preview.getByRole("textbox",{name:"粘贴内容",exact:true});
+  const confirm=preview.getByRole("button",{name:"确认粘贴",exact:true});
+  const pasteMenu=async()=>{await show();await menu.getByRole("menuitem",{name:/^粘贴(?!选中)/}).click();};
   await action("粘贴选中").click();
+  await expect(editor).toHaveValue("alpha");
+  expect(await page.evaluate(() => (window as any).__termFixture.writes())).toBe("");
+  await confirm.click();
   await expect.poll(() => page.evaluate(() => (window as any).__termFixture.writes())).toBe("alpha");
   await page.evaluate(() => navigator.clipboard.writeText("single"));
-  await show();
-  await menu.getByRole("menuitem", { name: /^粘贴(?!选中)/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphasingle");
+  await pasteMenu();
+  await expect(editor).toHaveValue("single");
+  await editor.fill("edited");
+  await confirm.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphaedited");
+  // Long clipboard text is never truncated or sent before explicit approval.
+  const long="printf '"+("x".repeat(1500))+"'\n"+Array.from({length:300},(_,i)=>"echo line-"+i).join("\n");
+  await page.evaluate(value=>navigator.clipboard.writeText(value),long);
+  await pasteMenu();
+  await expect(editor).toHaveValue(long);
+  await expect(editor).toHaveCSS("overflow-y","auto");
+  const geometry=await editor.evaluate(el=>({scroll:el.scrollHeight,client:el.clientHeight}));
+  expect(geometry.scroll).toBeGreaterThan(geometry.client);
+  await editor.fill("not sent");
+  await preview.getByRole("button",{name:"恢复原文",exact:true}).click();
+  await expect(editor).toHaveValue(long);
+  await preview.getByRole("button",{name:"取消",exact:true}).click();
+  await expect(preview).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphaedited");
   await page.evaluate(() => navigator.clipboard.writeText("one\ntwo"));
-  await show();
-  await menu.getByRole("menuitem", { name: /^粘贴(?!选中)/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__termFixture.confirmations())).toBe(1);
-  expect(await page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphasingle");
-  await page.evaluate(() => (window as any).__termFixture.allowPaste());
-  await show();
-  await menu.getByRole("menuitem", { name: /^粘贴(?!选中)/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__termFixture.confirmations())).toBe(2);
-  await expect.poll(() => page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphasingleone\rtwo");
+  await pasteMenu();
+  await expect(editor).toHaveValue("one\ntwo");
+  await editor.fill("three\nfour");
+  await confirm.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphaeditedthree\rfour");
+  expect(await page.evaluate(()=>(window as any).__termFixture.nativeReads())).toBe(3);
+  expect(await page.evaluate(()=>(window as any).__termFixture.nativeWrites())).toBe(1);
   await show();
   await action("查找").click();
   const search = page.getByPlaceholder("在终端中查找");
@@ -101,7 +124,15 @@ test("terminal context menu supports clipboard, safe multiline paste, find, buff
   await action("清空缓存").click();
   await expect(canvas.locator(".xterm-rows")).not.toContainText("alpha bravo");
   await expect(canvas.locator(".xterm-rows")).toContainText("prompt$");
-  expect(await page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphasingleone\rtwo");
+  expect(await page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphaeditedthree\rfour");
+  await canvas.evaluate(el=>{
+    const data=new DataTransfer();data.setData("text/plain","shortcut text");
+    el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+  });
+  await expect(editor).toHaveValue("shortcut text");
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__termFixture.writes())).toBe("alphaeditedthree\rfour");
   const chooserPromise = page.waitForEvent("filechooser");
   await show();
   await action("设置背景图片").click();
