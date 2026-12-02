@@ -31,9 +31,9 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
             snapshot={...snapshot,revision:snapshot.revision+1,activeId:args.sessionId};return snapshot;
           case "workspace_native_register":{
             const session=args.session;
-            const sessions=[...snapshot.sessions,session];
+            const sessions=args.replacesSessionId?snapshot.sessions.map(s=>s.id===args.replacesSessionId?session:s):[...snapshot.sessions,session];
             snapshot={...snapshot,revision:snapshot.revision+1,sessions,
-              activeId:args.activate!==false||!snapshot.activeId?session.id:snapshot.activeId,
+              activeId:args.activate!==false||!snapshot.activeId||snapshot.activeId===args.replacesSessionId?session.id:snapshot.activeId,
               totalSessions:sessions.length,globalHostIds:sessions.map(s=>s.hostId)};
             return snapshot;
           }
@@ -52,6 +52,7 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
       },
     }});
     Object.defineProperty(window,"__pendingFixture",{value:{
+      disconnect:(id:string)=>{snapshot={...snapshot,revision:snapshot.revision+1,sessions:snapshot.sessions.map(s=>s.id===id?{...s,status:"closed"}:s)};},
       calls:()=>calls,probePending:(id:string)=>probes.has(id),connectPending:(id:string)=>connects.has(id),
       probe:(id:string,ok:boolean)=>{const pending=probes.get(id);if(!pending)throw Error("Probe not pending");probes.delete(id);
         if(ok)pending.resolve({trusted:true,changed:false,algorithm:"ssh-ed25519",fingerprint:"SHA256:fixture"});
@@ -61,6 +62,8 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
   });
   await page.goto("/");
   await expect(page.locator(".welcome-screen")).toBeVisible();
+  await expect(page.locator(".welcome-logo")).toHaveAttribute("src","/ex-brand.png");
+  await expect(page.locator(".brand-mark")).toHaveAttribute("src","/ex-brand.png");
   await expect(page.locator(".welcome-logo")).toBeVisible();
   await expect(page.locator(".welcome-features>div")).toHaveCount(3);
   const dialog=page.getByRole("dialog",{name:"连接管理",exact:true});
@@ -130,4 +133,28 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
   await expect.poll(async()=>(await calls()).some((r:any)=>r.cmd==="session_close"&&r.sessionId==="live-3")).toBe(true);
   await expect(tabs).toHaveCount(2);
   expect((await calls()).filter((r:any)=>r.cmd==="workspace_native_register").length).toBe(2);
+  // A disconnected live tab is replaced in place, including a failed retry.
+  await page.evaluate(()=>(window as any).__pendingFixture.disconnect("live-1"));
+  const oldTab=page.locator('[data-session-tab-id="live-1"]');
+  await expect(oldTab.locator('[data-action=tab-reconnect]')).toBeVisible();
+  await oldTab.click({button:"right"});
+  await page.locator('[data-action=menu-reconnect]').click();
+  await expect(selected).toHaveAttribute("data-session-tab-id","live-1");
+  await expect(tabs).toHaveCount(2);
+  await expect.poll(()=>probePending("alpha")).toBe(true);
+  await completeProbe("alpha",false);
+  await expect(status).toContainText("Fixture network refused");
+  await expect(tabs).toHaveCount(2);
+  await expect(selected).toHaveAttribute("data-session-tab-id","live-1");
+  await oldTab.locator('[data-action=tab-reconnect]').click();
+  await expect.poll(()=>probePending("alpha")).toBe(true);
+  await completeProbe("alpha",true);
+  await expect.poll(()=>connectPending("alpha")).toBe(true);
+  await completeConnect("alpha");
+  await expect(selected).toHaveAttribute("data-session-tab-id","live-4");
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.first()).toHaveAttribute("data-session-tab-id","live-4");
+  await expect(tabs.last()).toHaveAttribute("data-session-tab-id","live-2");
+  await expect(status).toHaveCount(0);
+  await expect(oldTab).toHaveCount(0);
 });

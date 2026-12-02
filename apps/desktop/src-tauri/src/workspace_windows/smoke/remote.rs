@@ -302,7 +302,38 @@ pub(super) async fn exercise(app: &AppHandle, main: &Webview) -> std::result::Re
     dom(&view, &format!("document.querySelector('.path-form input')?.value==={path} && document.querySelector('.file-list tbody')?.innerText.includes('second-fixture.txt')===true")).await?;
     echo_marker_for(&view, &second, "REMOTE_DOCKED", false).await?;
     exercise_editor(app, &view, &root.join("two/second-fixture.txt")).await?;
-    println!("REMOTE_WORKBENCH_SMOKE_OK: two real SSH sessions, SFTP/monitor caches and physical X11 tear-off/docking");
+    let before = coordinator
+        .snapshot(MAIN)
+        .map_err(|e| e.to_string())?
+        .sessions;
+    let index = before
+        .iter()
+        .position(|session| session.id == second)
+        .ok_or("Remote reconnect source missing")?;
+    let args = serde_json::json!({"sessionId":second,"local":false,"data":STANDARD.encode("exit\r")});
+    view.eval(format!("window.__TAURI_INTERNALS__.invoke('terminal_write',{args})"))
+        .map_err(|e| e.to_string())?;
+    dom(&view, "!!document.querySelector('[data-action=reconnect-session]')").await?;
+    view.eval("document.querySelector('[data-action=reconnect-session]')?.click()")
+        .map_err(|e| e.to_string())?;
+    let replacement = until("real SSH reconnect replaces original tab", || {
+        let snapshot = coordinator.snapshot(MAIN).map_err(|e| e.to_string())?;
+        Ok((snapshot.sessions.len() == before.len()
+            && snapshot.sessions.get(index).is_some_and(|session| {
+                session.id != second
+                    && session.name == before[index].name
+                    && session.status == "connected"
+            })
+            && !snapshot.sessions.iter().any(|session| session.id == second))
+        .then(|| snapshot.sessions[index].id.clone()))
+    })
+    .await?;
+    let new_view = app
+        .get_webview(&view_label(&replacement))
+        .ok_or("Reconnected native renderer is missing")?;
+    dom(&new_view, "!!document.querySelector('.xterm-rows')").await?;
+    echo_marker_for(&new_view, &replacement, "REMOTE_RECONNECTED", false).await?;
+    println!("REMOTE_WORKBENCH_SMOKE_OK: real SSH, physical X11 tear-off/docking, editor and in-place reconnect");
     Ok(())
 }
 

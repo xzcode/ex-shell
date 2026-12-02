@@ -1776,6 +1776,16 @@ mod tests {
         assert!(!state.authorize("workspace-view-a", "terminal_write", &args("b", true)));
         assert!(!state.authorize("workspace-view-a", "terminal_write", &args("a", false)));
         assert!(!state.authorize("workspace-view-a", "host_secret_status", &args("a", true)));
+        assert!(!state.authorize(
+            "workspace-view-a",
+            "workspace_native_request_reconnect",
+            &args("a", true)
+        ));
+        assert!(!state.authorize(
+            "main",
+            "workspace_native_request_reconnect",
+            &args("a", true)
+        ));
         assert!(!state.authorize("main", "terminal_ack", &args("a", true)));
         assert!(state.authorize("main", "session_close", &args("a", true)));
         assert!(!state.authorize("unregistered-window", "session_close", &args("a", true)));
