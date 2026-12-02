@@ -15,7 +15,7 @@ bash scripts/release_local_macos.sh
 
 ## v0.3.1 待打包状态（2026-11-24）
 
-[应用新代码](https://github.com/xzcode/shell-ex/commit/4669cc80e324092a15eed2ca904c8a050edd5fde) 已合并并通过独立测试，但 GitHub Actions 三平台包作业 [45337791471](https://github.com/xzcode/shell-ex/actions/runs/45337791471) 在取得 Runner 前失败，`runner_id=0` 且 `steps=[]`。macOS / Windows / Linux 新安装包**未生成**，正式 `v0.3.1` 标签和 Release 也未创建。禁止将 v0.3.0 的旧产物冒充新版本，待 Actions 资源问题排除后从 `master` 重建，见 [v0.3.1 版本说明](releases/v0.3.1.md)。
+[应用新代码](https://github.com/xzcode/ex-shell/commit/4669cc80e324092a15eed2ca904c8a050edd5fde) 已合并并通过独立测试，但 GitHub Actions 三平台包作业 [45337791471](https://github.com/xzcode/ex-shell/actions/runs/45337791471) 在取得 Runner 前失败，`runner_id=0` 且 `steps=[]`。macOS / Windows / Linux 新安装包**未生成**，正式 `v0.3.1` 标签和 Release 也未创建。禁止将 v0.3.0 的旧产物冒充新版本，待 Actions 资源问题排除后从 `master` 重建，见 [v0.3.1 版本说明](releases/v0.3.1.md)。
 
 # 构建、安装与签名更新
 
@@ -23,7 +23,7 @@ bash scripts/release_local_macos.sh
 
 应用代码来源：`a247fc10f27466c781d8f9ed335e0063ecc62051`。本版新增本地加密密码库，并把身份认证并入基本信息，旧配置 `credentialStore` 缺省为系统凭据库。
 
-[Verify 45322075422](https://github.com/xzcode/shell-ex/actions/runs/45322075422) 与 [Desktop packages 45322075361](https://github.com/xzcode/shell-ex/actions/runs/45322075361) 均成功。macOS Apple Silicon DMG、Windows x64 EXE、Linux x64 DEB、逐平台 SHA-256、build.json 和 UI 验收报告共 **12 个附件**，均保存在 [v0.3.0 已验收构建草稿](https://github.com/xzcode/shell-ex/releases/tag/untagged-caa6163daf2a2574e4f6)。当前 GitHub Release id `456283740`，tag 暂为 `build-a247fc10f274`，`draft=true`。不能把草稿写成正式 Release。
+[Verify 45322075422](https://github.com/xzcode/ex-shell/actions/runs/45322075422) 与 [Desktop packages 45322075361](https://github.com/xzcode/ex-shell/actions/runs/45322075361) 均成功。macOS Apple Silicon DMG、Windows x64 EXE、Linux x64 DEB、逐平台 SHA-256、build.json 和 UI 验收报告共 **12 个附件**，均保存在 [v0.3.0 已验收构建草稿](https://github.com/xzcode/ex-shell/releases/tag/untagged-caa6163daf2a2574e4f6)。当前 GitHub Release id `456283740`，tag 暂为 `build-a247fc10f274`，`draft=true`。不能把草稿写成正式 Release。
 
 | 平台 | 文件 | SHA-256 |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ bash scripts/release_local_macos.sh
 | Windows x64 | `Shell-EX_0.3.0_x64-setup-r45322075361.1.exe` | `3485ca33473b41ed83dbc55f6bb92f7c5506d7a19f8476f7b1becccee62a2221` |
 | Linux x64 | `Shell-EX_0.3.0_amd64-r45322075361.1.deb` | `3920d1c8f6f7d5b6d6708dabda547c7e4ed484d8be7a01bc3ba892185be05fc5` |
 
-正式发布自动化位于 `release/v0.3.0` 分支 `.github/workflows/publish-v0.3.0.yml`。该作业在获得 Runner 前即结束（`runner_id=0`、`steps=[]`、无日志）；更换 `ubuntu-24.04` 与 `ubuntu-latest`、重复运行均未解决。可能涉及 Actions 限额/权限或 GitHub Runner 分配问题，具体原因尚未确认。[失败作业](https://github.com/xzcode/shell-ex/actions/runs/45323404699)。恢复后可重新执行发布工作流；或在 GitHub Releases 编辑现有草稿，设置 `v0.3.0` 标签（目标提交 `a247fc1`），使用 [v0.3.0 版本说明](releases/v0.3.0.md)，选择 Publish release。不重新上传、更换或覆盖已验收的 12 个附件。
+正式发布自动化位于 `release/v0.3.0` 分支 `.github/workflows/publish-v0.3.0.yml`。该作业在获得 Runner 前即结束（`runner_id=0`、`steps=[]`、无日志）；更换 `ubuntu-24.04` 与 `ubuntu-latest`、重复运行均未解决。可能涉及 Actions 限额/权限或 GitHub Runner 分配问题，具体原因尚未确认。[失败作业](https://github.com/xzcode/ex-shell/actions/runs/45323404699)。恢复后可重新执行发布工作流；或在 GitHub Releases 编辑现有草稿，设置 `v0.3.0` 标签（目标提交 `a247fc1`），使用 [v0.3.0 版本说明](releases/v0.3.0.md)，选择 Publish release。不重新上传、更换或覆盖已验收的 12 个附件。
 
 ## 自动构建
 
@@ -43,7 +43,7 @@ bash scripts/release_local_macos.sh
 | Windows x64 | windows-latest / x86_64-pc-windows-msvc | NSIS `.exe` |
 | Linux x64 | ubuntu-24.04 / x86_64-unknown-linux-gnu | `.deb` |
 
-开发构建可在 GitHub → Actions → Desktop packages → 对应运行摘要的 **Download build draft** 下载，或进入仓库 Releases 找到 `build-提交前12位` 草稿。每个平台同时提供 SHA-256 校验文件、来源提交和工作流记录。这条自动流程默认保留草稿，正式发布独立执行；普通 master 构建不会自动发布正式版，也不会覆盖已发布版本。下载需要仓库相应权限。本次正式发行见 [v0.1.0](https://github.com/xzcode/shell-ex/releases/tag/v0.1.0) 与 [版本说明](releases/v0.1.0.md)。
+开发构建可在 GitHub → Actions → Desktop packages → 对应运行摘要的 **Download build draft** 下载，或进入仓库 Releases 找到 `build-提交前12位` 草稿。每个平台同时提供 SHA-256 校验文件、来源提交和工作流记录。这条自动流程默认保留草稿，正式发布独立执行；普通 master 构建不会自动发布正式版，也不会覆盖已发布版本。下载需要仓库相应权限。本次正式发行见 [v0.1.0](https://github.com/xzcode/ex-shell/releases/tag/v0.1.0) 与 [版本说明](releases/v0.1.0.md)。
 
 2026-11-23 首轮 macOS 原生构建和 DMG 已成功生成，但账户 Actions artifact 存储配额耗尽，阻止附件上传。发行流程因此采用 GitHub Release 资产存储；不删除其他项目产物、不调整账户付费设置。不同平台独立构建并添加到同一来源提交的草稿，故下载前需确认所选平台任务已成功。文件名包含运行编号及重试序号，重复运行保留既有文件，不替换安装包或修改已发布发行版。
 
@@ -53,15 +53,15 @@ bash scripts/release_local_macos.sh
 
 ## 本次构建结果
 
-来源提交：`7c5b2e547dabb48de4d42cfd00ed4dde5181cf87`。[正式 Release v0.1.0](https://github.com/xzcode/shell-ex/releases/tag/v0.1.0) 已发布并设为 Latest，非草稿、非预发布；Git 标签精确指向该来源提交。[正式发布作业 45182812179](https://github.com/xzcode/shell-ex/actions/runs/45182812179) 已成功，复用原有 12 份资产，资产 ID、大小和摘要保持不变。
+来源提交：`7c5b2e547dabb48de4d42cfd00ed4dde5181cf87`。[正式 Release v0.1.0](https://github.com/xzcode/ex-shell/releases/tag/v0.1.0) 已发布并设为 Latest，非草稿、非预发布；Git 标签精确指向该来源提交。[正式发布作业 45182812179](https://github.com/xzcode/ex-shell/actions/runs/45182812179) 已成功，复用原有 12 份资产，资产 ID、大小和摘要保持不变。
 
-安装包来自已成功完成的 [Desktop packages 45173939358](https://github.com/xzcode/shell-ex/actions/runs/45173939358)。三个平台各自提供安装包、SHA-256 校验文件及 `build.json`，共 9 份平台资产；其余为界面验收资产。版本内容见 [v0.1.0 说明](releases/v0.1.0.md)。文档后续更新不改变这些安装包的代码来源。
+安装包来自已成功完成的 [Desktop packages 45173939358](https://github.com/xzcode/ex-shell/actions/runs/45173939358)。三个平台各自提供安装包、SHA-256 校验文件及 `build.json`，共 9 份平台资产；其余为界面验收资产。版本内容见 [v0.1.0 说明](releases/v0.1.0.md)。文档后续更新不改变这些安装包的代码来源。
 
 | 平台 | 安装包 | 当前结果 | 作业证据 |
 | --- | --- | --- | --- |
-| macOS Apple Silicon | `.dmg` | 构建成功，已正式发布 | [macOS 作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212900) |
-| Windows x64 | NSIS `.exe` | 构建成功，已正式发布 | [Windows 作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212384) |
-| Linux x64 | `.deb` | 构建成功，已正式发布；原生通道清理 2 项测试通过 | [Linux 作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212872) |
+| macOS Apple Silicon | `.dmg` | 构建成功，已正式发布 | [macOS 作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212900) |
+| Windows x64 | NSIS `.exe` | 构建成功，已正式发布 | [Windows 作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212384) |
+| Linux x64 | `.deb` | 构建成功，已正式发布；原生通道清理 2 项测试通过 | [Linux 作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212872) |
 
 已确认的安装包与大小：
 
@@ -79,7 +79,7 @@ d03f72b097a99a24bf65b74923400c782d4eb9a03deadd22558a644a6903e21e  Shell-EX_0.1.0
 786768dc3a6aeabfc8400386e2e87a0bb88067ebd6880324a59b7f189208a09a  Shell-EX_0.1.0_amd64-r45173939358.1.deb
 ```
 
-同一提交的 [Verify 核心作业](https://github.com/xzcode/shell-ex/actions/runs/45173939448/job/137690213616) 通过 26 项测试；[界面作业](https://github.com/xzcode/shell-ex/actions/runs/45173939448/job/137690213209) 的 2 项 Playwright 测试通过，报告总耗时 38.1 秒；[Linux 作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212872) 的原生通道清理测试 2 项通过、0 失败、0 忽略，耗时 0.01 秒。合计 **30 项通过：26 + 2 + 2**。核心测试、平台构建与界面验收分别记录，不能互相替代。当前 macOS 包采用 ad-hoc 签名，未做 Apple Developer 公证；Windows 包未做 Authenticode 签名。
+同一提交的 [Verify 核心作业](https://github.com/xzcode/ex-shell/actions/runs/45173939448/job/137690213616) 通过 26 项测试；[界面作业](https://github.com/xzcode/ex-shell/actions/runs/45173939448/job/137690213209) 的 2 项 Playwright 测试通过，报告总耗时 38.1 秒；[Linux 作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212872) 的原生通道清理测试 2 项通过、0 失败、0 忽略，耗时 0.01 秒。合计 **30 项通过：26 + 2 + 2**。核心测试、平台构建与界面验收分别记录，不能互相替代。当前 macOS 包采用 ad-hoc 签名，未做 Apple Developer 公证；Windows 包未做 Authenticode 签名。
 
 ## 本机安装
 

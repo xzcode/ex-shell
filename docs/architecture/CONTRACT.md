@@ -1,4 +1,4 @@
-# Shell EX implementation contract
+# EX Shell implementation contract
 
 Shared protocol for the initial M0–M5 implementation. JSON fields use camelCase. The Rust command signatures and TypeScript types are the authoritative schema; this document summarizes the interfaces and lifecycle rules.
 

@@ -2,7 +2,7 @@
 
 ## 当前任务与决策
 
-用户已选择完整 FinalShell 替代品方向，并授权直接完成 M0–M5。仓库 `xzcode/shell-ex`，默认 master。当前实现版本 0.3.0；首发 macOS Apple Silicon，三平台构建。正式 Release 暂因 GitHub Runner 启动作业失败而未发布，文件已在构建草稿中。界面使用专业深浅主题、长方形按钮，代码和用户数据均不依赖云账号。
+用户已选择完整 FinalShell 替代品方向，并授权直接完成 M0–M5。仓库 `xzcode/ex-shell`，默认 master。当前实现版本 0.3.0；首发 macOS Apple Silicon，三平台构建。正式 Release 暂因 GitHub Runner 启动作业失败而未发布，文件已在构建草稿中。界面使用专业深浅主题、长方形按钮，代码和用户数据均不依赖云账号。
 
 ## 代码入口
 
@@ -24,9 +24,9 @@
 
 见 [状态表](milestones/STATUS.md)、[SSH 证据](milestones/SSH_EVIDENCE.md)、[文件证据](milestones/FILE_TRANSFER_EVIDENCE.md)。以实际结果为准，不能从某个模块编译通过推断三个系统全部实机通过。
 
-本次交付的构建来源为 `7c5b2e547dabb48de4d42cfd00ed4dde5181cf87`，已包含终端 ACK 恢复及关闭自动重连链的补丁。[Verify 核心作业](https://github.com/xzcode/shell-ex/actions/runs/45173939448/job/137690213616) 的 26 项测试、[界面作业](https://github.com/xzcode/shell-ex/actions/runs/45173939448/job/137690213209) 的 2 项 Playwright 测试，以及 [Linux 原生通道清理作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212872) 的 2 项测试均通过，合计 **30 项**。
+本次交付的构建来源为 `7c5b2e547dabb48de4d42cfd00ed4dde5181cf87`，已包含终端 ACK 恢复及关闭自动重连链的补丁。[Verify 核心作业](https://github.com/xzcode/ex-shell/actions/runs/45173939448/job/137690213616) 的 26 项测试、[界面作业](https://github.com/xzcode/ex-shell/actions/runs/45173939448/job/137690213209) 的 2 项 Playwright 测试，以及 [Linux 原生通道清理作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212872) 的 2 项测试均通过，合计 **30 项**。
 
-[Verify 45173939448](https://github.com/xzcode/shell-ex/actions/runs/45173939448) 与 [Desktop packages 45173939358](https://github.com/xzcode/shell-ex/actions/runs/45173939358) 均成功完成。macOS Apple Silicon、Windows x64 和 Linux x64 的安装包、SHA-256 文件及构建记录已随 [正式 Release v0.1.0](https://github.com/xzcode/shell-ex/releases/tag/v0.1.0) 发布。[发布作业 45182812179](https://github.com/xzcode/shell-ex/actions/runs/45182812179) 成功，Release 为非草稿、非预发布并设为 Latest；标签指向上文来源提交，原有 12 份资产的 ID、大小和摘要保持不变。
+[Verify 45173939448](https://github.com/xzcode/ex-shell/actions/runs/45173939448) 与 [Desktop packages 45173939358](https://github.com/xzcode/ex-shell/actions/runs/45173939358) 均成功完成。macOS Apple Silicon、Windows x64 和 Linux x64 的安装包、SHA-256 文件及构建记录已随 [正式 Release v0.1.0](https://github.com/xzcode/ex-shell/releases/tag/v0.1.0) 发布。[发布作业 45182812179](https://github.com/xzcode/ex-shell/actions/runs/45182812179) 成功，Release 为非草稿、非预发布并设为 Latest；标签指向上文来源提交，原有 12 份资产的 ID、大小和摘要保持不变。
 
 版本内容见 [v0.1.0 说明](releases/v0.1.0.md)，完整状态与校验值分别记录在 [状态表](milestones/STATUS.md) 和 [发行说明](RELEASE.md)。后续文档和截图继续按各自产物的来源提交记录。三平台构建通过不代替用户设备上的安装、系统凭据库与交互体验验收。
 
@@ -63,7 +63,7 @@ ACK 无法恢复时，界面停止该终端输入、保留明确错误状态并�
 
 ## v0.3.0 增量交接（2026-11-24）
 
-源提交 `a247fc10f27466c781d8f9ed335e0063ecc62051`；功能 PR [#2](https://github.com/xzcode/shell-ex/pull/2) 已合并，核心、UI 与原生检查通过；三平台打包成功，见 [构建状态](RELEASE.md#v030-当前构建与发布状态2026-11-24)。
+源提交 `a247fc10f27466c781d8f9ed335e0063ecc62051`；功能 PR [#2](https://github.com/xzcode/ex-shell/pull/2) 已合并，核心、UI 与原生检查通过；三平台打包成功，见 [构建状态](RELEASE.md#v030-当前构建与发布状态2026-11-24)。
 
 本地密码库：`crates/shell-ex-core/src/local_vault.rs` 实现 Argon2id/AES-256-GCM，`credentials.sqlite3` 在 Tauri app_data_dir。按主机选择 `local/system/session`，旧数据缺省 `system`；前端 `HostDialog.tsx` 合并认证页，`VaultDialog.tsx` 提供主密码生命周期，`SettingsDialog.tsx` 可锁定、解锁及换密码，`App.tsx` 连接前按需提示解锁。安全边界见 [安全说明](SECURITY.md)。
 
@@ -72,6 +72,6 @@ ACK 无法恢复时，界面停止该终端输入、保留明确错误状态并�
 
 ## 2026-11-24 v0.3.1 免主密码自动加密（已合入）
 
-PR [#3](https://github.com/xzcode/shell-ex/pull/3) 已合并，变更提交 `4669cc80e324092a15eed2ca904c8a050edd5fde`。新建连接默认 `credentialStore=auto`：启动时自动生成 256 位随机密钥存储在应用目录 `auto-vault.key`，以 AES-256-GCM 加密凭据到 `auto-vault.sqlite3`。**不要求用户设置第二个主密码**。既有 `credentialStore=local` 继续用旧 Argon2id 主密码库，`system` 继续用 Keychain；旧凭据不清除。仅本次使用不落盘。安全边界：如果攻击者复制自动模式密钥和密文文件，则仍有能力解密，不能声称主密码级保护。
+PR [#3](https://github.com/xzcode/ex-shell/pull/3) 已合并，变更提交 `4669cc80e324092a15eed2ca904c8a050edd5fde`。新建连接默认 `credentialStore=auto`：启动时自动生成 256 位随机密钥存储在应用目录 `auto-vault.key`，以 AES-256-GCM 加密凭据到 `auto-vault.sqlite3`。**不要求用户设置第二个主密码**。既有 `credentialStore=local` 继续用旧 Argon2id 主密码库，`system` 继续用 Keychain；旧凭据不清除。仅本次使用不落盘。安全边界：如果攻击者复制自动模式密钥和密文文件，则仍有能力解密，不能声称主密码级保护。
 
 [本地验证结果](releases/v0.3.1.md#实际代码验收与发行状态2026-11-24)：Rust 核心 25 项、React 生产构建、Chrome UI 1 项、原生 Linux Tauri 编译均成功。`GitHub Actions` 新版打包任务 Runner 分配失败 (`runner_id=0`, `steps=[]`)。**尚未发布 v0.3.1 Release**，请勿混用 v0.3.0 安装包。待 Actions 恢复后执行三平台构建、校验和正式发布。

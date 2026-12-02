@@ -1,4 +1,4 @@
-# Shell EX 界面规范
+# EX Shell 界面规范
 
 ## 布局
 
@@ -44,7 +44,7 @@ v0.2.0 桌面工作台采用紧凑标题栏（搜索仅图标/⌘K）、左侧�
 
 ## v0.2.0 实际界面预览
 
-以下截图来自 [Verify 45206580805 的 UI 作业](https://github.com/xzcode/shell-ex/actions/runs/45206580805)，代码提交 `f7c4d61f0bbea30b2251f051484a1852f0388be4`。这是 **浏览器预览模式**，没有连接真实服务器；截图中的 TEST-NET 主机只是测试数据。终端、SFTP 和监控的实际协议行为由独立 Linux/OpenSSH 组合测试验证。
+以下截图来自 [Verify 45206580805 的 UI 作业](https://github.com/xzcode/ex-shell/actions/runs/45206580805)，代码提交 `f7c4d61f0bbea30b2251f051484a1852f0388be4`。这是 **浏览器预览模式**，没有连接真实服务器；截图中的 TEST-NET 主机只是测试数据。终端、SFTP 和监控的实际协议行为由独立 Linux/OpenSSH 组合测试验证。
 
 ### 石墨灰 · 上方终端和监控、下方全宽工具区
 
@@ -62,7 +62,7 @@ v0.2.0 桌面工作台采用紧凑标题栏（搜索仅图标/⌘K）、左侧�
 
 ## 本次实现的实际截图
 
-以下图片来自 [Verify 45173939448 的 UI 作业](https://github.com/xzcode/shell-ex/actions/runs/45173939448/job/137690213209)，源提交 `7c5b2e547dabb48de4d42cfd00ed4dde5181cf87`。采用 Chrome 与已安装的中文字体；均为实际页面截图，没有合成终端输出。浏览器预览保持未连接状态，真实 SSH/SFTP/Docker 另由核心集成测试验证。
+以下图片来自 [Verify 45173939448 的 UI 作业](https://github.com/xzcode/ex-shell/actions/runs/45173939448/job/137690213209)，源提交 `7c5b2e547dabb48de4d42cfd00ed4dde5181cf87`。采用 Chrome 与已安装的中文字体；均为实际页面截图，没有合成终端输出。浏览器预览保持未连接状态，真实 SSH/SFTP/Docker 另由核心集成测试验证。
 
 ### 深色工作台，1440 × 900
 

@@ -1,6 +1,8 @@
-# Shell EX
+# EX Shell
 
-<img src="assets/ex-brand/icon.png" width="80" height="80" alt="Shell EX logo" />
+**EX Shell（原 Shell EX）。** v0.4.22 及之前的已发布安装包仍保留原名称；下一版本使用新品牌，继续沿用原应用标识与连接配置数据。
+
+<img src="assets/ex-brand/icon.png" width="80" height="80" alt="EX Shell logo" />
 
 [English](README.md) | **简体中文**
 
@@ -10,7 +12,7 @@
 
 ## 下载
 
-从 [最新正式版本](https://github.com/xzcode/shell-ex/releases/latest) 获取安装包。Shell EX 无须注册账号或部署专用服务端。
+从 [最新正式版本](https://github.com/xzcode/ex-shell/releases/latest) 获取安装包。EX Shell 无须注册账号或部署专用服务端。
 
 | 平台 | 安装包 |
 | --- | --- |
@@ -18,11 +20,11 @@
 | Windows（x64） | `.exe`（NSIS） |
 | Linux（x64） | `.deb` |
 
-发行页面提供各平台安装包的 SHA-256 校验值及构建来源。参见 [全部版本](https://github.com/xzcode/shell-ex/releases) 和 [v0.4.22 版本说明](docs/releases/v0.4.22.md)。macOS 采用 ad-hoc 签名，未经过 Apple 公证；Windows 可能提示无法识别发布者。Linux 安装包面向兼容的 Debian 系发行版。
+发行页面提供各平台安装包的 SHA-256 校验值及构建来源。参见 [全部版本](https://github.com/xzcode/ex-shell/releases) 和 [v0.4.22 版本说明](docs/releases/v0.4.22.md)。macOS 采用 ad-hoc 签名，未经过 Apple 公证；Windows 可能提示无法识别发布者。Linux 安装包面向兼容的 Debian 系发行版。
 
 ## 界面预览
 
-![Shell EX 石墨灰工作台](docs/design/images/workbench-v0.2-graphite.png)
+![EX Shell 石墨灰工作台](docs/design/images/workbench-v0.2-graphite.png)
 
 上图为 v0.2.0 历史浏览器预览，处于未连接状态，主机为 TEST-NET 示例数据。另见 [雾光浅色预览](docs/design/images/workbench-v0.2-mist.png) 与 [界面设计规范](docs/design/UI.md)。当前版本包含七种主题以及进一步完善的监控和工作区功能。真实 SSH、SFTP 与 Linux 指标需通过桌面应用连接服务器。
 
@@ -59,8 +61,8 @@
 需要 Node.js 22+、兼容的 Rust 工具链及 [Tauri 开发依赖](https://v2.tauri.app/start/prerequisites/)。macOS 需要 Xcode Command Line Tools；Windows 需要 MSVC C++ 工具链与 WebView2；Linux 需要 GTK 3 / WebKitGTK 4.1 开发包。
 
 ```bash
-git clone https://github.com/xzcode/shell-ex.git
-cd shell-ex/apps/desktop
+git clone https://github.com/xzcode/ex-shell.git
+cd ex-shell/apps/desktop
 npm ci
 npm run tauri dev
 ```
@@ -76,7 +78,7 @@ rustup target add aarch64-apple-darwin
 npm run tauri -- build --target aarch64-apple-darwin --bundles app,dmg
 ```
 
-Windows 使用 `--bundles nsis`，Linux 使用 `--bundles deb`。[Desktop packages 工作流](https://github.com/xzcode/shell-ex/actions/workflows/desktop.yml) 为三个受支持的平台构建安装包。版本号变化或显式请求发布时，在必要产物验证后可正式发布；普通开发构建保留为草稿。历史构建记录、签名及升级说明见 [发行文档](docs/RELEASE.md)。
+Windows 使用 `--bundles nsis`，Linux 使用 `--bundles deb`。[Desktop packages 工作流](https://github.com/xzcode/ex-shell/actions/workflows/desktop.yml) 为三个受支持的平台构建安装包。版本号变化或显式请求发布时，在必要产物验证后可正式发布；普通开发构建保留为草稿。历史构建记录、签名及升级说明见 [发行文档](docs/RELEASE.md)。
 
 ### 验证
 
@@ -93,7 +95,7 @@ cd apps/desktop
 npm run build
 ```
 
-CI、浏览器回归测试、原生打包与真实设备验收分别记录，不能相互替代。详见 [Actions](https://github.com/xzcode/shell-ex/actions) 和各版本说明。
+CI、浏览器回归测试、原生打包与真实设备验收分别记录，不能相互替代。详见 [Actions](https://github.com/xzcode/ex-shell/actions) 和各版本说明。
 
 ## 使用边界
 
@@ -109,7 +111,7 @@ CI、浏览器回归测试、原生打包与真实设备验收分别记录，不
 
 - [产品需求与验收](docs/product/PRD.md) · [界面设计](docs/design/UI.md) · [架构与技术决策](docs/architecture/ARCHITECTURE.md)
 - [安全与数据约定](docs/SECURITY.md) · [发行与升级](docs/RELEASE.md) · [开发交接](docs/HANDOFF.md)
-- [里程碑状态](docs/milestones/STATUS.md) · [版本说明](docs/releases/) · [GitHub Releases](https://github.com/xzcode/shell-ex/releases)
+- [里程碑状态](docs/milestones/STATUS.md) · [版本说明](docs/releases/) · [GitHub Releases](https://github.com/xzcode/ex-shell/releases)
 
 ## 许可证
 

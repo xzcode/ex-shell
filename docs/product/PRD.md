@@ -1,4 +1,4 @@
-# Shell EX 产品需求与验收基线
+# EX Shell 产品需求与验收基线
 
 版本：0.1.0 / 2026-11-23。产品方向：A，完整桌面 SSH 客户端。面向个人日常开发与 Linux 服务器管理，首发 macOS Apple Silicon。
 

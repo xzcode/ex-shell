@@ -4,7 +4,7 @@
 
 首次 SSH 探测拒绝公钥继续认证，只获取算法和 SHA-256。用户通过可信渠道核对后建立应用信任；变化时自动连接被阻断。正式连接独立比对同一指纹后才发送认证信息。信任按地址、端口和算法绑定，复制主机配置不绕过身份验证。
 
-Shell EX 的信任记录在应用数据库中，不会自动修改系统 `known_hosts`。本版不实现 OpenSSH CA 信任策略或自动信任新算法。
+EX Shell 的信任记录在应用数据库中，不会自动修改系统 `known_hosts`。本版不实现 OpenSSH CA 信任策略或自动信任新算法。
 
 ## 凭据生命周期
 
@@ -73,7 +73,7 @@ SFTP 无通用跨进程写锁或 compare-and-swap，本版只能核验写前与�
 
 ## v0.4.1 — no operating-system credential store
 
-Shell EX no longer links or calls the keyring crate. Legacy host JSON records that omit credentialStore or specify system are interpreted as builtin, including older encrypted backups. Existing host IDs, settings, trust records and application vault data are preserved; the old operating-system entries are neither read nor deleted. A password present only in an OS vault must be entered again. On a successful connection with a newly entered password or key passphrase, the default builtin option saves it locally unless the user unchecks the save control. If saving fails, the authenticated session remains available and a separate error is shown. Session-only connections are never persisted; legacy local/auto vaults retain their original formats. Explicit SSH Agent use remains separate from Shell EX password storage and may invoke platform-dependent agent behavior.
+EX Shell no longer links or calls the keyring crate. Legacy host JSON records that omit credentialStore or specify system are interpreted as builtin, including older encrypted backups. Existing host IDs, settings, trust records and application vault data are preserved; the old operating-system entries are neither read nor deleted. A password present only in an OS vault must be entered again. On a successful connection with a newly entered password or key passphrase, the default builtin option saves it locally unless the user unchecks the save control. If saving fails, the authenticated session remains available and a separate error is shown. Session-only connections are never persisted; legacy local/auto vaults retain their original formats. Explicit SSH Agent use remains separate from EX Shell password storage and may invoke platform-dependent agent behavior.
 
 The shared built-in AES key is not a substitute for disk encryption or access controls. The OS/WebView and third-party authentication may independently display security prompts; native macOS launch behavior requires real-device verification.
 

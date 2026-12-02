@@ -2,13 +2,13 @@
 
 Status: design and integration plan; full workspace detachment is not shipped in v0.4.20.
 
-Reference: the user-provided FinalShell screenshot dated 2026-11-30 shows two native windows, each with its own folder/connection entry, tab strip, plus button, left monitor and terminal. Adopt this window organization, not FinalShell's colors, icons or styling. The screenshot establishes layout only; the interactions below are Shell EX design decisions.
+Reference: the user-provided FinalShell screenshot dated 2026-11-30 shows two native windows, each with its own folder/connection entry, tab strip, plus button, left monitor and terminal. Adopt this window organization, not FinalShell's colors, icons or styling. The screenshot establishes layout only; the interactions below are EX Shell design decisions.
 
 ## User interaction
 
 - Each live SSH session tab, including repeated connections to the same saved host, has a context-menu action "Detach to new window". Drag-to-detach and drag-to-dock are required interactions using the same native lifecycle; the context-menu action is a keyboard-accessible alternative.
 - Detach moves the entire server workspace: terminal, monitoring, files, and server-scoped tools. It must not create another SSH connection or merely open the read-only monitor.
-- Each native workbench is a full window, with the existing Shell EX connection-manager table entry, multi-tab strip and plus button, native window controls, left monitor, terminal and bottom tools. The original shell is the main window for application lifetime only; secondary windows are equivalent session containers.
+- Each native workbench is a full window, with the existing EX Shell connection-manager table entry, multi-tab strip and plus button, native window controls, left monitor, terminal and bottom tools. The original shell is the main window for application lifetime only; secondary windows are equivalent session containers.
 - Each window can open new independent SSH or local sessions directly into its own tab group using the shared saved connection catalog. The same saved host may be opened in multiple windows, with distinct live session IDs.
 - Every live session occupies exactly one window tab strip. Remove the old placeholder/duplicate detached tab in the source strip. An optional global window/session navigator may focus its owning window without creating a second terminal.
 - Drag individual tabs between any two workbench windows, reorder within either window, or release outside existing workbench tab strips to create a new full workbench. Dock actions return one tab, or optionally all tabs in a window, to the main window. Native close of a nonempty secondary window defaults to docking its tabs to main; explicit disconnect and application exit remain separate confirmed operations. Automatically dispose an empty secondary window only after a successful move. The main shell stays open when empty.
@@ -57,7 +57,7 @@ Acceptance: ordinary click selects, horizontal drag reorders, dragging just outs
 - Split a window containing A/B into window 1 containing A and window 2 containing B. Open C using window 2's plus button and D using window 1's connection manager. Verify window 1 owns A/D and window 2 owns B/C; the shared connection catalog remains consistent.
 - Move B into window 1 between A and D, leaving C and its workbench open. Move C into window 1; window 2 becomes empty and closes only after successful transfer. The original main window remains available when its last tab is moved out.
 - Native close of a populated secondary window docks its sessions as a group by default without a reconnect, preserves the order of moved tabs, and never disconnects sessions in another window. A failed move leaves the original window and tab ownership unchanged.
-- All workbenches retain existing Shell EX title bars, gray/black/soft-white and other supported themes, approved monitor fill colors, capacity display, table-style connection manager and nonselectable chrome. Window geometry and active tab are independent; application-wide settings remain shared. Validate full lifecycle on macOS, Windows and Linux, including multiple displays. No fixed product-level window-count cap; native resource limits still apply.
+- All workbenches retain existing EX Shell title bars, gray/black/soft-white and other supported themes, approved monitor fill colors, capacity display, table-style connection manager and nonselectable chrome. Window geometry and active tab are independent; application-wide settings remain shared. Validate full lifecycle on macOS, Windows and Linux, including multiple displays. No fixed product-level window-count cap; native resource limits still apply.
 
 ## Implementation checkpoint — M1
 

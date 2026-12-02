@@ -24,7 +24,7 @@
 
 ## 真实 CI 证据
 
-本次交付来源为 `7c5b2e547dabb48de4d42cfd00ed4dde5181cf87`，已包含终端 ACK 恢复和关闭自动重连链的补丁。[核心验收作业](https://github.com/xzcode/shell-ex/actions/runs/45173939448/job/137690213616) 已成功完成，共 **26 项通过**：
+本次交付来源为 `7c5b2e547dabb48de4d42cfd00ed4dde5181cf87`，已包含终端 ACK 恢复和关闭自动重连链的补丁。[核心验收作业](https://github.com/xzcode/ex-shell/actions/runs/45173939448/job/137690213616) 已成功完成，共 **26 项通过**：
 
 | 验证范围 | 通过数 | 执行时间，不含编译 |
 | --- | ---: | ---: |
@@ -36,23 +36,23 @@
 
 该次 Linux CI 确认了本地环境未能执行的真实 OpenSSH PTY 与 SSH Agent。Docker 实际验证镜像和容器列表、两路日志、启动/停止/重启，并确认测试容器被清理。参见 [SSH 证据](SSH_EVIDENCE.md)、[文件证据](FILE_TRANSFER_EVIDENCE.md)、[Docker 证据](DOCKER_EVIDENCE.md)。
 
-[界面验收作业](https://github.com/xzcode/shell-ex/actions/runs/45173939448/job/137690213209) 已成功，Playwright 结果为 **2 passed，报告总耗时 38.1 秒**；其中终端 ACK 用例 36 ms、工作台用例 4.7 秒。工作台验收包含主机操作、凭据存储边界、预览禁止远程执行、主题与主机持久化、1024px 无横向溢出；ACK 用例覆盖有界重试、超时、顺序恢复与取消后的晚到结果。截图按来源提交单独记录，参见 [界面证据](../design/UI.md#本次实现的实际截图)。
+[界面验收作业](https://github.com/xzcode/ex-shell/actions/runs/45173939448/job/137690213209) 已成功，Playwright 结果为 **2 passed，报告总耗时 38.1 秒**；其中终端 ACK 用例 36 ms、工作台用例 4.7 秒。工作台验收包含主机操作、凭据存储边界、预览禁止远程执行、主题与主机持久化、1024px 无横向溢出；ACK 用例覆盖有界重试、超时、顺序恢复与取消后的晚到结果。截图按来源提交单独记录，参见 [界面证据](../design/UI.md#本次实现的实际截图)。
 
-[Linux 桌面作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212872) 中的 `terminal_delivery_tests` 也已实际通过：**2 passed，0 failed，0 ignored，0.01 秒**。两个用例为 `early_delivery_failure_cancels_auth_and_closes_after_registration_once` 和 `failed_native_channel_closes_only_its_registered_local_pty`，分别验证早期认证事件传递失败后的取消及单次清理，以及失效原生通道只关闭所属的真实本地 PTY。
+[Linux 桌面作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212872) 中的 `terminal_delivery_tests` 也已实际通过：**2 passed，0 failed，0 ignored，0.01 秒**。两个用例为 `early_delivery_failure_cancels_auth_and_closes_after_registration_once` 和 `failed_native_channel_closes_only_its_registered_local_pty`，分别验证早期认证事件传递失败后的取消及单次清理，以及失效原生通道只关闭所属的真实本地 PTY。
 
-最终确认 **30 项测试通过：核心 26 项 + Playwright 2 项 + Linux 原生通道 2 项**。[Verify 45173939448](https://github.com/xzcode/shell-ex/actions/runs/45173939448) 与 [Desktop packages 45173939358](https://github.com/xzcode/shell-ex/actions/runs/45173939358) 均已成功完成。
+最终确认 **30 项测试通过：核心 26 项 + Playwright 2 项 + Linux 原生通道 2 项**。[Verify 45173939448](https://github.com/xzcode/ex-shell/actions/runs/45173939448) 与 [Desktop packages 45173939358](https://github.com/xzcode/ex-shell/actions/runs/45173939358) 均已成功完成。
 
 ## 三平台安装包
 
-三平台原生安装包采用独立任务构建，均已随 [正式 Release v0.1.0](https://github.com/xzcode/shell-ex/releases/tag/v0.1.0) 发布。每个平台提供安装包、SHA-256 文件及 `build.json`，共 9 份平台资产。[发布作业 45182812179](https://github.com/xzcode/shell-ex/actions/runs/45182812179) 成功，Release 为非草稿、非预发布并设为 Latest；Git 标签精确指向本次来源提交，原有 12 份资产的 ID、大小和摘要保持不变。
+三平台原生安装包采用独立任务构建，均已随 [正式 Release v0.1.0](https://github.com/xzcode/ex-shell/releases/tag/v0.1.0) 发布。每个平台提供安装包、SHA-256 文件及 `build.json`，共 9 份平台资产。[发布作业 45182812179](https://github.com/xzcode/ex-shell/actions/runs/45182812179) 成功，Release 为非草稿、非预发布并设为 Latest；Git 标签精确指向本次来源提交，原有 12 份资产的 ID、大小和摘要保持不变。
 
-以下构建结果来自同一来源提交的 [Desktop packages 45173939358](https://github.com/xzcode/shell-ex/actions/runs/45173939358)，文档提交本身不改变安装包代码。具体文件名、大小和校验值见 [发行说明](../RELEASE.md#本次构建结果)，版本内容见 [v0.1.0 说明](../releases/v0.1.0.md)。普通 master 构建仍默认生成开发草稿，不自动正式发布，也不覆盖已发布版本。
+以下构建结果来自同一来源提交的 [Desktop packages 45173939358](https://github.com/xzcode/ex-shell/actions/runs/45173939358)，文档提交本身不改变安装包代码。具体文件名、大小和校验值见 [发行说明](../RELEASE.md#本次构建结果)，版本内容见 [v0.1.0 说明](../releases/v0.1.0.md)。普通 master 构建仍默认生成开发草稿，不自动正式发布，也不覆盖已发布版本。
 
 | 平台 | 安装包 | 当前结果 | 作业证据 |
 | --- | --- | --- | --- |
-| macOS Apple Silicon | `.dmg` | 构建成功，已正式发布；ad-hoc 签名，未公证 | [macOS 作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212900) |
-| Windows x64 | NSIS `.exe` | 构建成功，已正式发布；未做 Authenticode 签名 | [Windows 作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212384) |
-| Linux x64 | `.deb` | 构建成功，已正式发布；原生通道清理 2 项测试通过 | [Linux 作业](https://github.com/xzcode/shell-ex/actions/runs/45173939358/job/137690212872) |
+| macOS Apple Silicon | `.dmg` | 构建成功，已正式发布；ad-hoc 签名，未公证 | [macOS 作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212900) |
+| Windows x64 | NSIS `.exe` | 构建成功，已正式发布；未做 Authenticode 签名 | [Windows 作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212384) |
+| Linux x64 | `.deb` | 构建成功，已正式发布；原生通道清理 2 项测试通过 | [Linux 作业](https://github.com/xzcode/ex-shell/actions/runs/45173939358/job/137690212872) |
 
 ## 终端恢复与关闭语义
 
