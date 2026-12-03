@@ -1922,7 +1922,11 @@ mod tests {
             "native_clipboard_read_text",
             &args("a", true)
         ));
-        assert!(state.authorize("workspace-view-a", "workspace_native_ready", &args("a", true)));
+        assert!(state.authorize(
+            "workspace-view-a",
+            "workspace_native_ready",
+            &args("a", true)
+        ));
         assert!(!state.authorize("main", "workspace_native_ready", &args("a", true)));
         assert!(!state.authorize("main", "terminal_ack", &args("a", true)));
         assert!(state.authorize("main", "session_close", &args("a", true)));
