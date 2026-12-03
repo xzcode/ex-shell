@@ -127,6 +127,7 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
             ));
         }
     };
+    #[cfg(target_os = "macos")]
     {
         let registry = state.workbenches.lock().map_err(|e| e.to_string())?;
         if !registry
@@ -134,7 +135,7 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
             .get(&id)
             .is_some_and(|route| route.renderer_ready && route.channel.is_some())
         {
-            return Err("Unprepared terminal was committed to the tab strip".into());
+            return Err("Unprepared AppKit terminal was committed to the tab strip".into());
         }
     }
     let view = app
@@ -142,7 +143,7 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
         .ok_or("Local workspace WebView missing")?;
     dom(
         &view,
-        "!!document.querySelector('.native-session-view[data-session-active=true] .xterm-rows')",
+        "(()=>{const root=document.querySelector('.native-session-view[data-session-active=true][data-session-visible=true]');const rows=root?.querySelector('.xterm-rows');return !!rows&&rows.getBoundingClientRect().width>100&&rows.getBoundingClientRect().height>50})()",
     )
     .await?;
     until("local terminal channel", || {
@@ -150,7 +151,7 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
         Ok(registry
             .routes
             .get(&id)
-            .filter(|route| route.channel.is_some() && !route.failed)
+            .filter(|route| route.renderer_ready && route.channel.is_some() && !route.failed)
             .map(|_| ()))
     })
     .await?;
@@ -306,13 +307,13 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
     .await?;
     #[cfg(target_os = "linux")]
     {
+        shell.window().set_focus().map_err(|e| e.to_string())?;
+        tokio::time::sleep(Duration::from_millis(250)).await;
         let button = evaluate(&shell, "(()=>{const r=document.querySelector('[data-action=dock-main]:not(:disabled)')?.getBoundingClientRect();return r?{x:r.x+r.width/2,y:r.y+r.height/2}:null})()").await?;
         let origin = shell.window().inner_position().map_err(|e| e.to_string())?;
         let scale = shell.window().scale_factor().map_err(|e| e.to_string())?;
         let x = origin.x + (button["x"].as_f64().ok_or("Missing merge x")? * scale).round() as i32;
         let y = origin.y + (button["y"].as_f64().ok_or("Missing merge y")? * scale).round() as i32;
-        shell.window().set_focus().map_err(|e| e.to_string())?;
-        tokio::time::sleep(Duration::from_millis(250)).await;
         let output = tokio::task::spawn_blocking(move || {
             std::process::Command::new("xdotool")
                 .args(["mousemove", &x.to_string(), &y.to_string(), "click", "1"])

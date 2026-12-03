@@ -1253,6 +1253,7 @@ pub async fn workspace_native_register(
         return Err(failure("Invalid workspace registration"));
     }
     let id = session.id.clone();
+    #[cfg(target_os = "macos")]
     let preparing = coordinator.begin_connection(&label)?;
     let (old_owner, selection_generation, initial_area) = {
         let mut r = coordinator.lock()?;
@@ -1310,8 +1311,11 @@ pub async fn workspace_native_register(
     let window = app
         .get_window(&label)
         .ok_or_else(|| failure("Source native window is missing"))?;
+    let builder = WebviewBuilder::new(view_label(&id), WebviewUrl::App("index.html".into()));
+    #[cfg(target_os = "macos")]
+    let builder = builder.focused(false);
     let child = window.add_child(
-        WebviewBuilder::new(view_label(&id), WebviewUrl::App("index.html".into())).focused(false),
+        builder,
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(1.0, 1.0),
     );
@@ -1322,65 +1326,70 @@ pub async fn workspace_native_register(
         return Err(native_error(error));
     }
     let child = child.unwrap();
-    child.hide().map_err(native_error)?;
-    // AppKit supports assigning the full bounds while a child is hidden.
-    // GTK/WebView2 must wait until presentation to allocate their surface;
-    // pre-sizing hidden children interferes with native stacking/rendering.
+    // WebView2/GTK need their established visible-first registration path:
+    // waiting for an initialized hidden renderer can leave its surface stale.
+    // AppKit alone supports the prepared, hidden handoff.
+    let _ = child.hide();
     #[cfg(not(target_os = "macos"))]
     let _ = initial_area;
+    #[cfg(not(target_os = "macos"))]
+    let _gate = gate;
     #[cfg(target_os = "macos")]
-    if let Some(area) = initial_area {
-        child
-            .set_bounds(Rect {
-                position: LogicalPosition::new(area.x, area.y).into(),
-                size: LogicalSize::new(area.width, area.height).into(),
-            })
-            .map_err(native_error)?;
-    }
-    // Let layout changes and selection of existing tabs continue during boot.
-    // The connection guard prevents closing/moving the preparing workbench.
-    drop(gate);
-    tokio::time::timeout(Duration::from_secs(12), async {
-        loop {
-            {
-                let r = coordinator.lock()?;
-                let route = r
-                    .routes
-                    .get(&id)
-                    .filter(|route| route.window == label)
-                    .ok_or_else(|| failure("Preparing session was closed"))?;
-                if route.failed {
-                    return Err(failure("Terminal preparation failed"));
+    let _gate = {
+        if let Some(area) = initial_area {
+            child
+                .set_bounds(Rect {
+                    position: LogicalPosition::new(area.x, area.y).into(),
+                    size: LogicalSize::new(area.width, area.height).into(),
+                })
+                .map_err(native_error)?;
+        }
+        // Let layout changes and selection of existing tabs continue during boot.
+        // The connection guard prevents closing/moving the preparing workbench.
+        drop(gate);
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                {
+                    let r = coordinator.lock()?;
+                    let route = r
+                        .routes
+                        .get(&id)
+                        .filter(|route| route.window == label)
+                        .ok_or_else(|| failure("Preparing session was closed"))?;
+                    if route.failed {
+                        return Err(failure("Terminal preparation failed"));
+                    }
+                    if route.renderer_ready && route.channel.is_some() {
+                        return Ok(());
+                    }
                 }
-                if route.renderer_ready && route.channel.is_some() {
-                    return Ok(());
-                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .map_err(|_| failure("Terminal renderer did not become ready"))??;
-    let _gate = coordinator.gate.lock().await;
-    {
-        let r = coordinator.lock()?;
-        if !r
-            .routes
-            .get(&id)
-            .is_some_and(|route| route.window == label && route.renderer_ready && !route.failed)
+        })
+        .await
+        .map_err(|_| failure("Terminal renderer did not become ready"))??;
+        let gate = coordinator.gate.lock().await;
         {
-            return Err(failure("Preparing session is no longer available"));
-        }
-        if let Some(old) = &replaces_session_id {
+            let r = coordinator.lock()?;
             if !r
                 .routes
-                .get(old)
-                .is_some_and(|route| route.window == label && route.info.is_some() && !route.dirty)
+                .get(&id)
+                .is_some_and(|route| route.window == label && route.renderer_ready && !route.failed)
             {
-                return Err(failure("Reconnect source changed during preparation"));
+                return Err(failure("Preparing session is no longer available"));
+            }
+            if let Some(old) = &replaces_session_id {
+                if !r
+                    .routes
+                    .get(old)
+                    .is_some_and(|route| route.window == label && route.info.is_some() && !route.dirty)
+                {
+                    return Err(failure("Reconnect source changed during preparation"));
+                }
             }
         }
-    }
+        gate
+    };
     if let (Some(old), Some(owner)) = (&replaces_session_id, old_owner) {
         owner.close(old.clone()).await?;
     }
@@ -1424,6 +1433,7 @@ pub async fn workspace_native_register(
     } else {
         coordinator.apply(&app, &label)?;
     }
+    #[cfg(target_os = "macos")]
     drop(preparing);
     coordinator.snapshot(&label)
 }

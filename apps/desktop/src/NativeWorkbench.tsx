@@ -82,7 +82,9 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
         blocked: root.current.classList.contains("pending-connection-selected") || !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay, .palette"),
       };
       const requestedActive=selection.current.activeId;
-      const signature = JSON.stringify({layout, scale: window.devicePixelRatio, activeId:requestedActive});
+      // Tab selection alone is already applied by the native activate command.
+      // Avoid a second set_bounds/show/hide cycle for unchanged geometry.
+      const signature = JSON.stringify({layout, scale: window.devicePixelRatio});
       const finishHandoff=()=>{
         if(!layout.blocked&&layout.area.width>1&&layout.area.height>1&&requestedActive
           && !selection.current.pendingId&&selection.current.activeId===requestedActive)setHandoff(null);
@@ -313,7 +315,7 @@ export function NativeSessionWorkspace() {
   const showSplit = active && context.secondaryId && context.split !== "none";
   const settings = {...defaultSettings, ...context.settings};
   const monitorWidth = Math.min(layout.monitorWidth, Math.max(240, width - 240));
-  return <div className={"native-session-view"+(terminalOnly?" terminal-only":"")} data-session-id={session.id} data-window-id={context.windowId} data-session-active={active}>
+  return <div className={"native-session-view"+(terminalOnly?" terminal-only":"")} data-session-id={session.id} data-window-id={context.windowId} data-session-active={active} data-session-visible={visible}>
     <div ref={root} className="workspace-shell">
       <MonitorPanel session={session} width={monitorWidth} settings={settings} visible={showMonitor} sampling={active && visible && showMonitor}
         notify={notify} onDetach={() => void toggleMonitor()} onClose={() => setLayout(w => ({...w, monitorVisible:false}))}/>
