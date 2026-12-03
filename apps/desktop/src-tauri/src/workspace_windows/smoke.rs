@@ -127,6 +127,16 @@ async fn open_local(shell: &Webview, app: &AppHandle) -> std::result::Result<Str
             ));
         }
     };
+    {
+        let registry = state.workbenches.lock().map_err(|e| e.to_string())?;
+        if !registry
+            .routes
+            .get(&id)
+            .is_some_and(|route| route.renderer_ready && route.channel.is_some())
+        {
+            return Err("Unprepared terminal was committed to the tab strip".into());
+        }
+    }
     let view = app
         .get_webview(&view_label(&id))
         .ok_or("Local workspace WebView missing")?;

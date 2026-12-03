@@ -14,6 +14,8 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
     const calls:{cmd:string;hostId?:string;sessionId?:string;activate?:boolean;blocked?:boolean}[]=[];
     const probes=new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void}>();
     const connects=new Map<string,(v:any)=>void>();
+    let holdUnblock=false;
+    let releaseUnblock:(()=>void)|undefined;
     Object.defineProperty(window,"isTauri",{value:true});
     Object.defineProperty(window,"__TAURI_INTERNALS__",{value:{
       metadata:{currentWindow:{label:"main"},currentWebview:{label:"main",windowLabel:"main"}},
@@ -26,7 +28,11 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
           case "host_groups_list":return ["Fixture"];
           case "settings_get":case "workspace_get":return {};
           case "workspace_native_snapshot":return snapshot;
-          case "workspace_native_layout":return null;
+          case "workspace_native_layout":
+            if(holdUnblock && !args.layout.blocked && snapshot.activeId){
+              await new Promise<void>(resolve=>{releaseUnblock=resolve;});
+            }
+            return null;
           case "workspace_native_activate":
             snapshot={...snapshot,revision:snapshot.revision+1,activeId:args.sessionId};return snapshot;
           case "workspace_native_register":{
@@ -53,6 +59,8 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
     }});
     Object.defineProperty(window,"__pendingFixture",{value:{
       disconnect:(id:string)=>{snapshot={...snapshot,revision:snapshot.revision+1,sessions:snapshot.sessions.map(s=>s.id===id?{...s,status:"closed"}:s)};},
+      holdHandoff:()=>{holdUnblock=true;},handoffPending:()=>!!releaseUnblock,
+      releaseHandoff:()=>{holdUnblock=false;releaseUnblock?.();releaseUnblock=undefined;},
       calls:()=>calls,probePending:(id:string)=>probes.has(id),connectPending:(id:string)=>connects.has(id),
       probe:(id:string,ok:boolean)=>{const pending=probes.get(id);if(!pending)throw Error("Probe not pending");probes.delete(id);
         if(ok)pending.resolve({trusted:true,changed:false,algorithm:"ssh-ed25519",fingerprint:"SHA256:fixture"});
@@ -106,8 +114,13 @@ test("welcome actions and pending SSH tabs remain responsive through queue, retr
   await expect.poll(()=>probePending("alpha")).toBe(true);
   await completeProbe("alpha",true);
   await expect.poll(()=>connectPending("alpha")).toBe(true);
+  await page.evaluate(()=>(window as any).__pendingFixture.holdHandoff());
   await completeConnect("alpha");
   await expect(selected).toHaveAttribute("data-session-tab-id","live-1");
+  await expect.poll(()=>page.evaluate(()=>(window as any).__pendingFixture.handoffPending())).toBe(true);
+  await expect(page.locator(".native-workbench-handoff .connection-status-card")).toBeVisible();
+  await expect(page.locator(".native-workbench-handoff")).toHaveCSS("pointer-events","none");
+  await page.evaluate(()=>(window as any).__pendingFixture.releaseHandoff());
   await expect(status).toHaveCount(0);
   await expect(tabs).toHaveCount(1);
   // A background connection must not change the user's live selection.

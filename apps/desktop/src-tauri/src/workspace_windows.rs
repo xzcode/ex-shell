@@ -257,7 +257,7 @@ impl Group {
         self.reconnect_requests.remove(old);
         self.tabs[index] = id.clone();
         if was_active || select {
-            self.active = Some(id);
+            self.set_active(id);
         }
         self.split_area = None;
         Ok(())
@@ -463,11 +463,7 @@ impl NativeWorkspaces {
                 .collect(),
             active_id: group.active.clone(),
             windows,
-            total_sessions: r
-                .routes
-                .values()
-                .filter(|route| route.info.is_some())
-                .count(),
+            total_sessions: r.groups.values().map(|group| group.tabs.len()).sum(),
             global_host_ids: windows_in_restore_order(&r),
             window_error: group.error.clone(),
             reconnect_requests: group.reconnect_requests.iter().cloned().collect(),
@@ -1257,7 +1253,10 @@ pub async fn workspace_native_register(
     let preparing = coordinator.begin_connection(&label)?;
     let (old_owner, selection_generation, initial_area) = {
         let mut r = coordinator.lock()?;
-        let group = r.groups.get(&label).ok_or_else(|| failure("Window is not registered"))?;
+        let group = r
+            .groups
+            .get(&label)
+            .ok_or_else(|| failure("Window is not registered"))?;
         let selection_generation = group.activation_generation;
         let initial_area = group.viewport();
         let old_owner = if let Some(old) = &replaces_session_id {
@@ -1358,15 +1357,19 @@ pub async fn workspace_native_register(
     let _gate = coordinator.gate.lock().await;
     {
         let r = coordinator.lock()?;
-        if !r.routes.get(&id).is_some_and(|route| {
-            route.window == label && route.renderer_ready && !route.failed
-        }) {
+        if !r
+            .routes
+            .get(&id)
+            .is_some_and(|route| route.window == label && route.renderer_ready && !route.failed)
+        {
             return Err(failure("Preparing session is no longer available"));
         }
         if let Some(old) = &replaces_session_id {
-            if !r.routes.get(old).is_some_and(|route| {
-                route.window == label && route.info.is_some() && !route.dirty
-            }) {
+            if !r
+                .routes
+                .get(old)
+                .is_some_and(|route| route.window == label && route.info.is_some() && !route.dirty)
+            {
                 return Err(failure("Reconnect source changed during preparation"));
             }
         }
@@ -1919,6 +1922,8 @@ mod tests {
             "native_clipboard_read_text",
             &args("a", true)
         ));
+        assert!(state.authorize("workspace-view-a", "workspace_native_ready", &args("a", true)));
+        assert!(!state.authorize("main", "workspace_native_ready", &args("a", true)));
         assert!(!state.authorize("main", "terminal_ack", &args("a", true)));
         assert!(state.authorize("main", "session_close", &args("a", true)));
         assert!(!state.authorize("unregistered-window", "session_close", &args("a", true)));

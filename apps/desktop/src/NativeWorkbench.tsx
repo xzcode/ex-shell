@@ -49,6 +49,13 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
   const content = useRef<HTMLDivElement>(null);
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
+  const placeholder=pendingId?connectionPanel:!snapshot.sessions.length?welcome:null;
+  const [handoff,setHandoff]=useState<ReactNode>(null);
+  const selection=useRef({pendingId,activeId:snapshot.activeId});
+  selection.current={pendingId,activeId:snapshot.activeId};
+  useLayoutEffect(()=>{
+    if(placeholder)setHandoff(placeholder);
+  },[placeholder]);
   // The native child occupies only this rectangle. Hide it before rendering
   // shell-owned overlays; otherwise an OS WebView would cover DOM modals.
   useLayoutEffect(() => {
@@ -74,12 +81,18 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
           .map(el => ({id: el.dataset.sessionTabId!, area: area(el)})),
         blocked: root.current.classList.contains("pending-connection-selected") || !!document.querySelector(".modal-scrim, .session-tab-menu, .session-tab-drag-preview, .palette-overlay, .palette"),
       };
-      const signature = JSON.stringify({layout, scale: window.devicePixelRatio});
-      if (signature === last) return;
+      const requestedActive=selection.current.activeId;
+      const signature = JSON.stringify({layout, scale: window.devicePixelRatio, activeId:requestedActive});
+      const finishHandoff=()=>{
+        if(!layout.blocked&&layout.area.width>1&&layout.area.height>1&&requestedActive
+          && !selection.current.pendingId&&selection.current.activeId===requestedActive)setHandoff(null);
+      };
+      if (signature === last) {finishHandoff();return;}
       busy = true;
       try {
         await api("workspace_native_layout", { layout });
         last = signature;
+        finishHandoff();
       } catch (error) {
         if (!disposed) notifyRef.current(errorText(error), "error");
       } finally {
@@ -136,7 +149,7 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
         onClick={() => onSplit(snapshot.split==="vertical"?"none":"vertical")}><Rows2 size={15}/></IconButton>
     </div>
     <div ref={content} className="native-workspace-viewport">
-      {pendingId?connectionPanel:!snapshot.sessions.length?welcome:null}
+      {placeholder || (handoff && <div className="native-workbench-handoff" aria-hidden="true">{handoff}</div>)}
     </div>
   </div>;
 }

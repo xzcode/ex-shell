@@ -3527,3 +3527,8 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .bottom-panel { flex:0 1 auto; min-height:36px; overflow:hidden; }
 .bottom-panel-content { overflow:hidden; }
 .native-session-view.terminal-only .workspace-main { flex:1 1 0; }
+
+/* Keep the previous placeholder underneath the prepared child until native
+   layout acknowledges the handoff. It must never accept a stale click. */
+.native-workbench-handoff { position:absolute; inset:0; pointer-events:none; }
+.native-workbench-handoff * { pointer-events:none !important; }
