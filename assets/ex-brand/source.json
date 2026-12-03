@@ -1,44 +1,50 @@
 {
-  "brand_version": "1.0",
-  "revision": "v1.0.0-rollout.1",
+  "brand_version": "2.0",
+  "revision": "2.4",
   "repository": "xzcode/ex-brand",
-  "commit": "7086bb1e6c74a72b023703cd52630376118e7777",
+  "commit": "d323d9f81769b0c82ec561887cd49130a57c15c4",
   "product": "shell-ex",
-  "native_sha256": "37b4a2cab24e202c0245551e69f328a930c3167d78f3c1c8f1088a7ce67ddaf9",
-  "quality": "approved source-derived raster exports; not native HD",
+  "native_sha256": "4cadd952ea15dc06c672568da38368aadcf4ab44ca1c616b70bbca0d8bf4bb01",
+  "quality": "Verified approved raster source, transparent platform exports; larger sizes interpolated.",
+  "current_asset_id": "ex-shell",
+  "source_sha256": "9408fc05818842cd23852038d44334e7412f9574957abf6250a10876ab0982ae",
   "files": {
     "assets/ex-brand/icon.png": {
-      "sha256": "37b4a2cab24e202c0245551e69f328a930c3167d78f3c1c8f1088a7ce67ddaf9",
-      "source": "icons/shell-ex/native.png"
-    },
-    "apps/desktop/src-tauri/icons/32x32.png": {
-      "sha256": "b544604baafad727ba1e94794fbfa289fef6c311a9f47890fe74707771490d30",
-      "source": "icons/shell-ex/32.png"
-    },
-    "apps/desktop/src-tauri/icons/128x128.png": {
-      "sha256": "8ba93e8b014128fabb29f62929c09cdfcf8cb73e31e19124faf67003c6f8ea58",
-      "source": "icons/shell-ex/128.png"
-    },
-    "apps/desktop/src-tauri/icons/128x128@2x.png": {
-      "sha256": "3c3fb05861a05b4079b1ba4fe074a9d4a9e9d3df61f1f683b5f3cc71db06d2d0",
-      "source": "icons/shell-ex/256.png"
-    },
-    "apps/desktop/src-tauri/icons/icon.ico": {
-      "sha256": "cf7ee5a99e7e53084fcfd85f080d4ccfed5a15211b95c28b3fdd76b42b4f3750",
-      "source": "icons/shell-ex/icon.ico"
-    },
-    "apps/desktop/src-tauri/icons/icon.icns": {
-      "sha256": "d8cc5d64fffcb606af579566ebddd680cc45fc43f21a101c523c29963d815255",
-      "source": "icons/shell-ex/icon.icns"
-    },
-    "apps/desktop/src-tauri/icons/icon.png": {
-      "sha256": "67f5e8bdfe19601c0f0a0d6f897ba6d457302d981452803b2cb5a4c5b3c21276",
-      "source": "icons/shell-ex/512.png"
+      "sha256": "4cadd952ea15dc06c672568da38368aadcf4ab44ca1c616b70bbca0d8bf4bb01",
+      "source": "design/v2.0/rollout/v2.4/icons/ex-shell/native.png"
     },
     "apps/desktop/public/ex-brand.png": {
-      "sha256": "37b4a2cab24e202c0245551e69f328a930c3167d78f3c1c8f1088a7ce67ddaf9",
-      "source": "icons/shell-ex/native.png"
+      "sha256": "4cadd952ea15dc06c672568da38368aadcf4ab44ca1c616b70bbca0d8bf4bb01",
+      "source": "design/v2.0/rollout/v2.4/icons/ex-shell/native.png"
+    },
+    "apps/desktop/src-tauri/icons/128x128.png": {
+      "sha256": "a2a5f5f03cc91099499a56b72a8bcff75654d41002c4f9861fd7ab7bb8114975",
+      "source": "design/v2.0/rollout/v2.4/icons/ex-shell/128.png"
+    },
+    "apps/desktop/src-tauri/icons/128x128@2x.png": {
+      "sha256": "c30ea0dd27fee5a03cad192d546d64b7f384a9ac3e6746df8035a96132816d47",
+      "source": "design/v2.0/rollout/v2.4/icons/ex-shell/256.png"
+    },
+    "apps/desktop/src-tauri/icons/32x32.png": {
+      "sha256": "552ad2daa8be9dfa8428d7070922ef24d534b10f63acee93a83c6f2528449036",
+      "source": "design/v2.0/rollout/v2.4/icons/ex-shell/32.png"
+    },
+    "apps/desktop/src-tauri/icons/icon.icns": {
+      "sha256": "81677c20d47868c68f17dbe4d67d5020d65e55ce31188a3fc758effbeb17f13f",
+      "source": "design/v2.0/rollout/v2.4/icons/ex-shell/icon.icns"
+    },
+    "apps/desktop/src-tauri/icons/icon.ico": {
+      "sha256": "19840995fe8182b8bbd421ea4565da199c73842cd038fa49c4e580a350e6905f",
+      "source": "design/v2.0/rollout/v2.4/icons/ex-shell/icon.ico"
+    },
+    "apps/desktop/src-tauri/icons/icon.png": {
+      "sha256": "211c91627855775299870ae8c14c713cd32ee95760710affcc7c41972c9903c1",
+      "source": "design/v2.0/rollout/v2.4/icons/ex-shell/512.png"
+    },
+    "assets/icon.svg": {
+      "sha256": "f3b73b5c912eeb065c8f9b5ab1a20a984e5ec18400883cc32469e710ed1765f9",
+      "source": "SVG wrapper of design/v2.0/rollout/v2.4/icons/ex-shell/native.png"
     }
   },
-  "notes": "All product logos use the same locked artwork. Existing system status/notification glyphs are not product logos."
+  "notes": "Existing status/tray glyphs and application identifiers are unchanged. Mobile builds and native shell appearance still require platform verification."
 }
