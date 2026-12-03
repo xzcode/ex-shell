@@ -1335,61 +1335,58 @@ pub async fn workspace_native_register(
     #[cfg(not(target_os = "macos"))]
     let _gate = gate;
     #[cfg(target_os = "macos")]
-    let _gate = {
-        if let Some(area) = initial_area {
-            child
-                .set_bounds(Rect {
-                    position: LogicalPosition::new(area.x, area.y).into(),
-                    size: LogicalSize::new(area.width, area.height).into(),
-                })
-                .map_err(native_error)?;
-        }
-        // Let layout changes and selection of existing tabs continue during boot.
-        // The connection guard prevents closing/moving the preparing workbench.
-        drop(gate);
-        tokio::time::timeout(Duration::from_secs(12), async {
-            loop {
-                {
-                    let r = coordinator.lock()?;
-                    let route = r
-                        .routes
-                        .get(&id)
-                        .filter(|route| route.window == label)
-                        .ok_or_else(|| failure("Preparing session was closed"))?;
-                    if route.failed {
-                        return Err(failure("Terminal preparation failed"));
-                    }
-                    if route.renderer_ready && route.channel.is_some() {
-                        return Ok(());
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .map_err(|_| failure("Terminal renderer did not become ready"))??;
-        let gate = coordinator.gate.lock().await;
+    let _gate =
         {
-            let r = coordinator.lock()?;
-            if !r
-                .routes
-                .get(&id)
-                .is_some_and(|route| route.window == label && route.renderer_ready && !route.failed)
-            {
-                return Err(failure("Preparing session is no longer available"));
+            if let Some(area) = initial_area {
+                child
+                    .set_bounds(Rect {
+                        position: LogicalPosition::new(area.x, area.y).into(),
+                        size: LogicalSize::new(area.width, area.height).into(),
+                    })
+                    .map_err(native_error)?;
             }
-            if let Some(old) = &replaces_session_id {
-                if !r
-                    .routes
-                    .get(old)
-                    .is_some_and(|route| route.window == label && route.info.is_some() && !route.dirty)
-                {
-                    return Err(failure("Reconnect source changed during preparation"));
+            // Let layout changes and selection of existing tabs continue during boot.
+            // The connection guard prevents closing/moving the preparing workbench.
+            drop(gate);
+            tokio::time::timeout(Duration::from_secs(12), async {
+                loop {
+                    {
+                        let r = coordinator.lock()?;
+                        let route = r
+                            .routes
+                            .get(&id)
+                            .filter(|route| route.window == label)
+                            .ok_or_else(|| failure("Preparing session was closed"))?;
+                        if route.failed {
+                            return Err(failure("Terminal preparation failed"));
+                        }
+                        if route.renderer_ready && route.channel.is_some() {
+                            return Ok(());
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .map_err(|_| failure("Terminal renderer did not become ready"))??;
+            let gate = coordinator.gate.lock().await;
+            {
+                let r = coordinator.lock()?;
+                if !r.routes.get(&id).is_some_and(|route| {
+                    route.window == label && route.renderer_ready && !route.failed
+                }) {
+                    return Err(failure("Preparing session is no longer available"));
+                }
+                if let Some(old) = &replaces_session_id {
+                    if !r.routes.get(old).is_some_and(|route| {
+                        route.window == label && route.info.is_some() && !route.dirty
+                    }) {
+                        return Err(failure("Reconnect source changed during preparation"));
+                    }
                 }
             }
-        }
-        gate
-    };
+            gate
+        };
     if let (Some(old), Some(owner)) = (&replaces_session_id, old_owner) {
         owner.close(old.clone()).await?;
     }
