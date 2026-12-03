@@ -329,14 +329,22 @@ async fn exercise(app: &AppHandle) -> std::result::Result<(), String> {
     shell
         .eval("document.querySelector('[data-action=dock-main]:not(:disabled)')?.click()")
         .map_err(|e| e.to_string())?;
-    until("dock tab back into main", || {
+    let docking_result = until("dock tab back into main", || {
         let r = coordinator.lock().map_err(|e| e.to_string())?;
         Ok(r.routes
             .get(&b)
             .filter(|route| route.window == MAIN)
             .map(|_| ()))
     })
-    .await?;
+    .await;
+    if let Err(error) = docking_result {
+        let page = evaluate(&shell, "({body:document.body?.innerText?.slice(0,1000),mergeDisabled:document.querySelector('[data-action=dock-main]')?.disabled,mergeRect:document.querySelector('[data-action=dock-main]')?.getBoundingClientRect()?.toJSON(),overlay:!!document.querySelector('.modal-scrim')})").await;
+        let snapshot = coordinator.snapshot(&target).map_err(|e| e.to_string())?;
+        return Err(format!(
+            "{error}; active={:?}; windowError={:?}; shell={page:?}",
+            snapshot.active_id, snapshot.window_error
+        ));
+    }
     dom(
         &view,
         "document.querySelector('.native-session-view')?.dataset.windowId==='main'",

@@ -812,17 +812,20 @@ impl NativeWorkspaces {
             .ok_or_else(|| failure("Native window is missing"))?;
         let scale = window.scale_factor().map_err(native_error)?;
         let size = window.inner_size().map_err(native_error)?;
-        // Present the prepared primary, then secondary, before hiding the
-        // previous child. Never leave an empty viewport between live tabs.
-        // A blocked shell overlay still hides all children.
+        // AppKit can present a prepared replacement before hiding the old
+        // child. GTK/WebView2 need their established hide-first stacking order
+        // to avoid covering sibling controls or leaving stale native surfaces.
+        // Both orders retain mounted renderers and their cached layout.
         let mut ordered = group.tabs.clone();
         ordered.sort_by_key(|id| {
             if group.active.as_ref() == Some(id) {
-                0
-            } else if group.secondary() == Some(id.as_str()) {
                 1
-            } else {
+            } else if group.secondary() == Some(id.as_str()) {
                 2
+            } else if cfg!(target_os = "macos") {
+                3
+            } else {
+                0
             }
         });
         for id in &ordered {
@@ -1320,8 +1323,12 @@ pub async fn workspace_native_register(
     }
     let child = child.unwrap();
     child.hide().map_err(native_error)?;
-    // Allocate the real workspace rectangle while hidden, not a 1x1 surface
-    // that expands and repaints only after the connection overlay disappears.
+    // AppKit supports assigning the full bounds while a child is hidden.
+    // GTK/WebView2 must wait until presentation to allocate their surface;
+    // pre-sizing hidden children interferes with native stacking/rendering.
+    #[cfg(not(target_os = "macos"))]
+    let _ = initial_area;
+    #[cfg(target_os = "macos")]
     if let Some(area) = initial_area {
         child
             .set_bounds(Rect {

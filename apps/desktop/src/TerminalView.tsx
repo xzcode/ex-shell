@@ -353,9 +353,9 @@ export function TerminalView({
     element.addEventListener("paste", paste, true);
     // A remote OSC 52 sequence must never silently read or write the local clipboard.
     const osc = t.parser.registerOscHandler(52, () => true);
-    // Pre-fit a new hidden native renderer where the platform has already
-    // allocated it. The visibility/resize observer handles deferred allocation.
-    if (container.current.clientWidth > 1 && container.current.clientHeight > 1) f.fit();
+    // A hidden WebView may expose placeholder dimensions, especially on
+    // WebView2. Do not resize its terminal buffer to a transient 1x1 grid.
+    // The scheduled visible fit will report the real PTY size on activation.
     onReady?.();
     return () => {
       disposed = true;
