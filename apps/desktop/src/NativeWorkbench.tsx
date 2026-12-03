@@ -144,6 +144,10 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
 export function NativeSessionWorkspace() {
   const locale = useLocale();
   const [context, setContext] = useState<Context | null>(null);
+  const [terminalReady,setTerminalReady] = useState(false);
+  const [subscriptionReady,setSubscriptionReady] = useState(false);
+  const readyReported=useRef(false);
+  const terminalMounted=useCallback(()=>setTerminalReady(true),[]);
   const [layout, setLayout] = useState<Workspace>(defaultWorkspace);
   const initialized = useRef(false);
   const [panel, setPanel] = useState("files");
@@ -157,13 +161,13 @@ export function NativeSessionWorkspace() {
   }, []);
   const root = useRef<HTMLDivElement>(null);
   const splitGap = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(1000);
-  useEffect(() => {
+  const [width, setWidth] = useState(()=>Math.max(1,window.innerWidth));
+  useLayoutEffect(() => {
     const node = root.current;
     if (!node) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width > 0) setWidth(entry.contentRect.width);
-    });
+    const measure=()=>{const measured=node.clientWidth;if(measured>1)setWidth(measured);};
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
   }, [!!context]);
@@ -200,6 +204,7 @@ export function NativeSessionWorkspace() {
         if (!subscribed) {
           await api("workspace_native_subscribe", { onEvent: channel });
           subscribed = true;
+          if(!disposed)setSubscriptionReady(true);
         }
         if (!disposed) setError("");
       } catch (e) {
@@ -215,6 +220,14 @@ export function NativeSessionWorkspace() {
       disposed = true; clearTimeout(timer); clearTimeout(toastTimer.current); unsubscribe();
     };
   }, []);
+  // The native coordinator keeps the new renderer hidden until its terminal
+  // and event subscription are ready. This acknowledgement must also work in
+  // a hidden WebView, where requestAnimationFrame can be suspended.
+  useEffect(()=>{
+    if(!terminalReady||!subscriptionReady||readyReported.current)return;
+    readyReported.current=true;
+    void api("workspace_native_ready").catch(e=>{readyReported.current=false;notify(errorText(e),"error");});
+  },[terminalReady,subscriptionReady,notify]);
   // A child WebView is not part of its sibling's DOM. Report the reserved
   // terminal rectangle to native code, hiding the sibling under any modal.
   // Keep the existing TerminalView mounted even when this view is secondary.
@@ -289,7 +302,7 @@ export function NativeSessionWorkspace() {
   const monitorWidth = Math.min(layout.monitorWidth, Math.max(240, width - 240));
   return <div className={"native-session-view"+(terminalOnly?" terminal-only":"")} data-session-id={session.id} data-window-id={context.windowId} data-session-active={active}>
     <div ref={root} className="workspace-shell">
-      <MonitorPanel session={session} width={monitorWidth} settings={settings} visible={active && visible && showMonitor}
+      <MonitorPanel session={session} width={monitorWidth} settings={settings} visible={showMonitor} sampling={active && visible && showMonitor}
         notify={notify} onDetach={() => void toggleMonitor()} onClose={() => setLayout(w => ({...w, monitorVisible:false}))}/>
       {showMonitor && <ResizeHandle label={tr("调整监控面板宽度")} value={monitorWidth} min={240}
         max={Math.max(240, Math.min(1000,width-240))}
@@ -299,7 +312,7 @@ export function NativeSessionWorkspace() {
         <div className="workspace-main"><section className="terminal-column">
           {error && <ErrorBox message={error}/>}
           <div className={"terminal-area"+(showSplit?" split-"+context.split:"")}><div className="terminal-slot primary">
-            <TerminalView session={session} settings={settings} visible={visible && (active || !!terminalOnly)} notify={notify}
+            <TerminalView session={session} settings={settings} visible={visible && (active || !!terminalOnly)} notify={notify} onReady={terminalMounted}
               onTransportFailure={(_id,message) => void api("workspace_native_failure",{message}).catch(e => notify(errorText(e),"error"))}/>
             {session.status !== "connected" && <div className="disconnected-banner">
               <span>{session.error?tr(session.error):tr("连接中断")}</span>

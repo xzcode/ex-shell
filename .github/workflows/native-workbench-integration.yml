@@ -1,7 +1,7 @@
 name: Native workbench integration
 on:
   push:
-    branches: [master, 'codex/native-workbench-integration', 'codex/remote-editor-window', 'codex/tab-dock-recovery', 'codex/v0423-workbench-fixes']
+    branches: [master, 'codex/native-workbench-integration', 'codex/remote-editor-window', 'codex/tab-dock-recovery', 'codex/v0423-workbench-fixes', 'codex/v0424-smooth-workbench']
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'

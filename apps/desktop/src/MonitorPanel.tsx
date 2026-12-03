@@ -58,7 +58,7 @@ function MetricCard({ icon, label, percent, detail, available, status = "normal"
     </div>
   );
 }
-export function MonitorPanel({ session, settings, notify, onClose, width, onDetach, onDock, docking = false, visible = true }: {
+export function MonitorPanel({ session, settings, notify, onClose, width, onDetach, onDock, docking = false, visible = true, sampling = visible }: {
   session: Pick<Session, "id" | "name" | "local" | "status" | "address"> | null;
   settings: Pick<AppSettings, "monitorInterval">;
   width?: number;
@@ -66,6 +66,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
   onDock?: () => void;
   docking?: boolean;
   visible?: boolean;
+  sampling?: boolean;
   notify: Notify;
   onClose: () => void;
 }) {
@@ -118,7 +119,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
     setNetworkHistory([]);
   }, [selectedInterface]);
   useEffect(() => {
-    if (!remote || paused || docking || !visible) return;
+    if (!remote || paused || docking || !sampling) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
@@ -177,7 +178,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
     };
     void tick();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [remote?.id, paused, settings.monitorInterval, selectedInterface, refresh, detached, docking, visible]);
+  }, [remote?.id, paused, settings.monitorInterval, selectedInterface, refresh, detached, docking, sampling]);
 
   const mem = snapshot ? percentage(snapshot.memoryUsed, snapshot.memoryTotal) : null;
   const cpu = snapshot?.cpuPercent ?? null;
@@ -324,7 +325,7 @@ export function MonitorPanel({ session, settings, notify, onClose, width, onDeta
           </footer>
         </div>
       )}
-      {visible && showProcesses && snapshot && remote && (
+      {sampling && visible && showProcesses && snapshot && remote && (
         <Modal title={tr("进程 · ") + snapshot.hostname} onClose={() => setShowProcesses(false)} wide>
           <div className="monitor-process-toolbar">
             <input aria-label={tr("搜索进程")} placeholder={tr("搜索 PID、用户或命令…")} value={processQuery}

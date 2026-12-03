@@ -132,3 +132,7 @@ Linux Wry's GTK fixed-parent `bounds()` implementation returns the allocated siz
 ### v0.4.23 release verification
 
 Development source `4a653a205520397a172ddab5c6edfcae5a4f4e9c` passed Verify (46848809551) and Native workbench integration (46848809555), including the Linux X11 physical toolbar hit-target and real isolated SSH reconnect checks. Versioned master must pass the exact-source release gate again before installers can be published. macOS physical multi-display acceptance remains a separate device check.
+
+### Prepared workbench handoff
+
+New native renderers stay hidden, are allocated the real viewport where available, and acknowledge terminal initialization plus event subscription before the coordinator commits their tab. A bounded preparation wait releases the native mutation gate so existing tabs remain selectable. A connection guard prevents moving the staging window. Selection generation protects against a late registration stealing an explicitly selected live tab. During ordinary live-tab switching, present the target before hiding the old child. Monitor layout visibility is independent from sampling: inactive full-workbench renderers keep their monitor footprint and per-session cached telemetry while suspending collectors. Explicit monitor hide, detached monitor and terminal-only split behavior remain unchanged. Actual visual latency must still be verified on the target device.

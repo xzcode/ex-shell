@@ -146,6 +146,7 @@ pub enum SplitMode {
 struct Group {
     tabs: Vec<String>,
     active: Option<String>,
+    activation_generation: u64,
     layout: Option<Layout>,
     title: String,
     connecting: usize,
@@ -159,6 +160,7 @@ impl Group {
         Self {
             tabs: Vec::new(),
             active: None,
+            activation_generation: 0,
             layout: None,
             title,
             connecting: 0,
@@ -179,12 +181,13 @@ impl Group {
             .map(String::as_str)
     }
     fn set_active(&mut self, id: String) {
+        self.activation_generation = self.activation_generation.wrapping_add(1);
         if self.active.as_ref() != Some(&id) {
             self.split_area = None;
         }
         self.active = Some(id);
     }
-    fn view_area(&self, id: &str) -> Option<Area> {
+    fn viewport(&self) -> Option<Area> {
         let layout = self.layout.as_ref()?;
         let top = layout.area.y.max(layout.strip.y + layout.strip.height);
         let viewport = Area {
@@ -192,7 +195,12 @@ impl Group {
             height: (layout.area.y + layout.area.height - top).max(0.0),
             ..layout.area
         };
-        if layout.blocked || viewport.width <= 1.0 || viewport.height <= 1.0 {
+        (viewport.width > 1.0 && viewport.height > 1.0).then_some(viewport)
+    }
+    fn view_area(&self, id: &str) -> Option<Area> {
+        let layout = self.layout.as_ref()?;
+        let viewport = self.viewport()?;
+        if layout.blocked {
             return None;
         }
         if self.active.as_deref() == Some(id) {
@@ -279,6 +287,7 @@ struct Route {
     owner: SessionOwner,
     local: bool,
     info: Option<SessionInfo>,
+    renderer_ready: bool,
     status: Option<(String, Option<String>)>,
     channel: Option<Channel<TerminalEvent>>,
     pending: VecDeque<TerminalEvent>,
@@ -297,6 +306,7 @@ impl Route {
             owner,
             local,
             info: None,
+            renderer_ready: false,
             status: None,
             channel: None,
             pending: VecDeque::new(),
@@ -678,6 +688,7 @@ impl NativeWorkspaces {
             command,
             "workspace_native_context"
                 | "workspace_native_subscribe"
+                | "workspace_native_ready"
                 | "workspace_native_dirty"
                 | "workspace_native_split_geometry"
                 | "workspace_native_monitor_open"
@@ -805,17 +816,17 @@ impl NativeWorkspaces {
             .ok_or_else(|| failure("Native window is missing"))?;
         let scale = window.scale_factor().map_err(native_error)?;
         let size = window.inner_size().map_err(native_error)?;
-        // Hide inactive children first, then show the primary and the
-        // secondary terminal in that order. The secondary is topmost only
-        // within the primary's reserved terminal rectangle.
+        // Present the prepared primary, then secondary, before hiding the
+        // previous child. Never leave an empty viewport between live tabs.
+        // A blocked shell overlay still hides all children.
         let mut ordered = group.tabs.clone();
         ordered.sort_by_key(|id| {
             if group.active.as_ref() == Some(id) {
-                1
-            } else if group.secondary() == Some(id.as_str()) {
-                2
-            } else {
                 0
+            } else if group.secondary() == Some(id.as_str()) {
+                1
+            } else {
+                2
             }
         });
         for id in &ordered {
@@ -1234,7 +1245,7 @@ pub async fn workspace_native_register(
     activate: Option<bool>,
 ) -> Result<WindowSnapshot> {
     let coordinator = &state.workbenches;
-    let _gate = coordinator.gate.lock().await;
+    let gate = coordinator.gate.lock().await;
     let label = webview.label().to_owned();
     if !coordinator.shell(&label)
         || !valid_session_id(&session.id, session.local)
@@ -1243,8 +1254,12 @@ pub async fn workspace_native_register(
         return Err(failure("Invalid workspace registration"));
     }
     let id = session.id.clone();
-    let old_owner = {
+    let preparing = coordinator.begin_connection(&label)?;
+    let (old_owner, selection_generation, initial_area) = {
         let mut r = coordinator.lock()?;
+        let group = r.groups.get(&label).ok_or_else(|| failure("Window is not registered"))?;
+        let selection_generation = group.activation_generation;
+        let initial_area = group.viewport();
         let old_owner = if let Some(old) = &replaces_session_id {
             let old_route = r
                 .routes
@@ -1288,13 +1303,13 @@ pub async fn workspace_native_register(
             session.error = error;
         }
         route.info = Some(session);
-        old_owner
+        (old_owner, selection_generation, initial_area)
     };
     let window = app
         .get_window(&label)
         .ok_or_else(|| failure("Source native window is missing"))?;
     let child = window.add_child(
-        WebviewBuilder::new(view_label(&id), WebviewUrl::App("index.html".into())),
+        WebviewBuilder::new(view_label(&id), WebviewUrl::App("index.html".into())).focused(false),
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(1.0, 1.0),
     );
@@ -1305,7 +1320,57 @@ pub async fn workspace_native_register(
         return Err(native_error(error));
     }
     let child = child.unwrap();
-    let _ = child.hide();
+    child.hide().map_err(native_error)?;
+    // Allocate the real workspace rectangle while hidden, not a 1x1 surface
+    // that expands and repaints only after the connection overlay disappears.
+    if let Some(area) = initial_area {
+        child
+            .set_bounds(Rect {
+                position: LogicalPosition::new(area.x, area.y).into(),
+                size: LogicalSize::new(area.width, area.height).into(),
+            })
+            .map_err(native_error)?;
+    }
+    // Let layout changes and selection of existing tabs continue during boot.
+    // The connection guard prevents closing/moving the preparing workbench.
+    drop(gate);
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            {
+                let r = coordinator.lock()?;
+                let route = r
+                    .routes
+                    .get(&id)
+                    .filter(|route| route.window == label)
+                    .ok_or_else(|| failure("Preparing session was closed"))?;
+                if route.failed {
+                    return Err(failure("Terminal preparation failed"));
+                }
+                if route.renderer_ready && route.channel.is_some() {
+                    return Ok(());
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .map_err(|_| failure("Terminal renderer did not become ready"))??;
+    let _gate = coordinator.gate.lock().await;
+    {
+        let r = coordinator.lock()?;
+        if !r.routes.get(&id).is_some_and(|route| {
+            route.window == label && route.renderer_ready && !route.failed
+        }) {
+            return Err(failure("Preparing session is no longer available"));
+        }
+        if let Some(old) = &replaces_session_id {
+            if !r.routes.get(old).is_some_and(|route| {
+                route.window == label && route.info.is_some() && !route.dirty
+            }) {
+                return Err(failure("Reconnect source changed during preparation"));
+            }
+        }
+    }
     if let (Some(old), Some(owner)) = (&replaces_session_id, old_owner) {
         owner.close(old.clone()).await?;
     }
@@ -1320,11 +1385,12 @@ pub async fn workspace_native_register(
             .groups
             .get_mut(&label)
             .ok_or_else(|| failure("Window closed during registration"))?;
-        let select = activate.unwrap_or_else(|| {
-            replaces_session_id
-                .as_ref()
-                .map_or(true, |old| active.as_ref() == Some(old))
-        });
+        let select = group.activation_generation == selection_generation
+            && activate.unwrap_or_else(|| {
+                replaces_session_id
+                    .as_ref()
+                    .map_or(true, |old| active.as_ref() == Some(old))
+            });
         if let Some(old) = &replaces_session_id {
             group.replace(old, id, select && !protected)?;
             r.routes.remove(old);
@@ -1348,6 +1414,7 @@ pub async fn workspace_native_register(
     } else {
         coordinator.apply(&app, &label)?;
     }
+    drop(preparing);
     coordinator.snapshot(&label)
 }
 
@@ -1732,6 +1799,22 @@ pub fn workspace_native_subscribe(
     }
     route.pending_bytes = 0;
     route.channel = Some(on_event);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn workspace_native_ready(webview: Webview, state: State<'_, AppState>) -> Result<()> {
+    let mut r = state.workbenches.lock()?;
+    let id = webview
+        .label()
+        .strip_prefix(VIEW_PREFIX)
+        .ok_or_else(|| failure("Invalid renderer"))?;
+    let route = r
+        .routes
+        .get_mut(id)
+        .filter(|route| route.info.is_some() && route.channel.is_some() && !route.failed)
+        .ok_or_else(|| failure("Terminal renderer is not subscribed"))?;
+    route.renderer_ready = true;
     Ok(())
 }
 
