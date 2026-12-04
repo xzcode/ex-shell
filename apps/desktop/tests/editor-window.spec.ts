@@ -47,6 +47,7 @@ test("standalone remote editor retains independent drafts, saves by version, and
   const tabs=page.getByRole("tab");
   const pane=page.locator(".editor-window-pane:visible");
   const editor=pane.locator(".monaco-editor");
+  const sync=page.locator(".editor-window-status .file-sync-indicator");
   const fixture=()=>page.evaluate(()=>(window as any).__editorFixture.calls());
   const type=async(text:string)=>{
     await editor.locator(".view-lines").click({position:{x:15,y:10}});
@@ -66,10 +67,17 @@ test("standalone remote editor retains independent drafts, saves by version, and
   await page.getByRole("button",{name:"保存",exact:true}).click();
   await expect.poll(async()=>(await fixture()).find((c:any)=>c.command==="editor_window_save")?.args).toEqual({documentId:"one",text:"alpha edited",expectedVersion:"a1"});
   await expect(tabs.first().locator(".editor-window-dirty")).toHaveCount(0);
+  await expect(sync).toHaveAttribute("data-sync-state","saved");
+  await expect(sync).toHaveText(/已同步至服务器 · \d{2}:\d{2}:\d{2}/);
+  await expect(tabs.first()).toHaveAttribute("data-sync-state","saved");
+  await expect(tabs.last()).toHaveAttribute("data-sync-state","dirty");
   await tabs.last().click();
+  await expect(sync).toHaveAttribute("data-sync-state","dirty");
+  await expect(sync).toHaveText("本地修改未同步");
   await page.evaluate(()=>(window as any).__editorFixture.conflict(true));
   await page.getByRole("button",{name:"保存",exact:true}).click();
   await expect(pane).toContainText("Fixture remote file changed");
+  await expect(sync).toHaveAttribute("data-sync-state","conflict");
   await expect(tabs.last().locator(".editor-window-dirty")).toBeVisible();
   await expect(editor.locator(".view-lines")).toContainText("beta edited");
   // One failed background document must not be hidden by another successful save.
@@ -78,6 +86,12 @@ test("standalone remote editor retains independent drafts, saves by version, and
   await page.evaluate(()=>(window as any).__editorFixture.pauseSave());
   await page.getByRole("button",{name:"保存全部",exact:true}).click();
   await expect.poll(async()=>(await fixture()).filter((c:any)=>c.command==="editor_window_save").length).toBe(3);
+  await expect(sync).toHaveAttribute("data-sync-state","saving");
+  await expect(tabs.first()).toHaveAttribute("data-sync-state","saving");
+  await tabs.last().click();
+  await expect(sync).toHaveAttribute("data-sync-state","conflict");
+  await tabs.first().click();
+  await expect(sync).toHaveAttribute("data-sync-state","saving");
   await expect(page.getByRole("button",{name:"保存全部",exact:true})).toBeDisabled();
   await page.keyboard.press("Control+Shift+s");
   await page.evaluate(()=>(window as any).__editorFixture.nativeClose());
@@ -88,6 +102,9 @@ test("standalone remote editor retains independent drafts, saves by version, and
   expect((await fixture()).filter((c:any)=>c.command==="editor_window_save")).toHaveLength(4);
   await expect(tabs.first().locator(".editor-window-dirty")).toHaveCount(0);
   await expect(tabs.last().getByRole("img",{name:"文件操作失败"})).toBeVisible();
+  await expect(tabs.first()).toHaveAttribute("data-sync-state","saved");
+  await expect(tabs.last()).toHaveAttribute("data-sync-state","conflict");
+  await expect(sync).toHaveAttribute("data-sync-state","saved");
   await expect(tabs.last().locator(".editor-window-dirty")).toBeVisible();
   await tabs.last().click();
   await expect(editor.locator(".view-lines")).toContainText("beta edited");
@@ -95,7 +112,13 @@ test("standalone remote editor retains independent drafts, saves by version, and
   await page.getByRole("textbox",{name:"远程路径"}).fill("/app/copy.txt");
   await page.getByRole("button",{name:"保存新文件",exact:true}).click();
   await expect.poll(async()=>(await fixture()).find((c:any)=>c.command==="editor_window_save_copy")?.args).toEqual({documentId:"two",path:"/app/copy.txt",text:"beta edited"});
+  await expect(sync).toHaveAttribute("data-sync-state","conflict");
+  await expect(page.locator(".editor-window-status")).toContainText("副本已保存，原编辑内容保持不变。");
   await expect(tabs.last().locator(".editor-window-dirty")).toBeVisible();
+  await tabs.first().click();
+  await expect(sync).toHaveAttribute("data-sync-state","saved");
+  await expect(page.locator(".editor-window-status")).not.toContainText("副本已保存");
+  await tabs.last().click();
   await page.evaluate(()=>(window as any).__editorFixture.nativeClose());
   await expect.poll(async()=>(await fixture()).filter((c:any)=>c.command.startsWith("plugin:dialog|")).length).toBeGreaterThan(0);
   await expect(tabs).toHaveCount(2);

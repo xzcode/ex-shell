@@ -7,11 +7,12 @@ import { tr, useLocale } from "./i18n";
 import { language, useEditorTheme } from "./RemoteEditor";
 import { Busy, Empty, ErrorBox, Modal, Field } from "./ui";
 import type { RemoteFile } from "./types";
+import { FileSyncIndicator, fileSyncState, saveFailure, verifySavedText, type FileSync } from "./FileSyncStatus";
 
 type Doc = {id:string;sessionId:string;hostName:string;path:string;plainText:boolean};
 type Snapshot = {documents:Doc[];activeId:string|null;closeRequested:number;theme:string};
-type Draft = {file:RemoteFile|null;text:string;busy:boolean;error:string};
-const emptyDraft: Draft = {file:null,text:"",busy:false,error:""};
+type Draft = {file:RemoteFile|null;text:string;busy:boolean;error:string;sync:FileSync};
+const emptyDraft: Draft = {file:null,text:"",busy:false,error:"",sync:{}};
 const dirty = (draft?:Draft) => !!draft?.file && draft.text !== draft.file.text;
 const filename = (path:string) => path.split("/").pop() || path;
 
@@ -42,12 +43,12 @@ export default function EditorWindow() {
   },[]);
   const load=useCallback(async(id:string)=>{
     if(draftsRef.current[id]?.busy) return;
-    update(id,d=>({...d,busy:true,error:""}));
+    update(id,d=>({...d,busy:true,error:"",sync:{...d.sync,operation:"read",copySaved:false}}));
     try {
       const file=await api<RemoteFile>("editor_window_read",{documentId:id});
-      if(known.current.has(id)) update(id,()=>({file,text:file.text,busy:false,error:""}));
+      if(known.current.has(id)) update(id,()=>({file,text:file.text,busy:false,error:"",sync:{}}));
     } catch(e) {
-      if(known.current.has(id)) update(id,d=>({...d,busy:false,error:errorText(e)}));
+      if(known.current.has(id)) update(id,d=>({...d,busy:false,error:errorText(e),sync:{...d.sync,operation:undefined}}));
     }
   },[update]);
   const accept=useCallback((next:Snapshot)=>{
@@ -131,15 +132,15 @@ export default function EditorWindow() {
   async function save(id:string,fromBatch=false):Promise<boolean>{
     const value=draftsRef.current[id];
     if(closeLock.current||(!fromBatch&&batchLock.current)||!value?.file||value.busy||!dirty(value))return false;
-    update(id,d=>({...d,busy:true,error:""}));
+    if(!fromBatch)setNotice("");
+    update(id,d=>({...d,busy:true,error:"",sync:{...d.sync,operation:"save",failure:undefined,copySaved:false}}));
     try{
       const next=await api<RemoteFile>("editor_window_save",{documentId:id,text:value.text,expectedVersion:value.file.version});
-      update(id,d=>({...d,file:next,text:d.text===value.text?next.text:d.text,busy:false,error:""}));
-      if(!fromBatch)setNotice(tr("文件已安全保存。"));
+      verifySavedText(next.text,value.text);
+      update(id,d=>({...d,file:next,text:d.text===value.text?next.text:d.text,busy:false,error:"",sync:{savedAt:Date.now()}}));
       return true;
     }catch(e){
-      update(id,d=>({...d,busy:false,error:errorText(e)}));
-      if(!fromBatch)setNotice(tr("保存失败，未保存的修改已保留。"));
+      update(id,d=>({...d,busy:false,error:errorText(e),sync:{...d.sync,operation:undefined,failure:saveFailure(e)}}));
       return false;
     }
   }
@@ -158,18 +159,20 @@ export default function EditorWindow() {
   async function reload(id:string){
     if(closeLock.current||batchLock.current||draftsRef.current[id]?.busy)return;
     if(dirty(draftsRef.current[id])&&!(await confirmAction(tr("将放弃本地修改，重新读取远程文件。"),tr("重新载入"))))return;
-    if(!closeLock.current&&!batchLock.current&&known.current.has(id))await load(id);
+    if(!closeLock.current&&!batchLock.current&&known.current.has(id)){setNotice("");await load(id);}
   }
   async function saveCopy(){
     if(!copy||batchLock.current||closeLock.current)return;
     const {id,path}=copy,value=draftsRef.current[id];
     if(!value?.file||value.busy||!path.trim())return;
-    update(id,d=>({...d,busy:true,error:""}));
+    setNotice("");
+    update(id,d=>({...d,busy:true,error:"",sync:{...d.sync,operation:"copy",copySaved:false}}));
     try{
-      await api("editor_window_save_copy",{documentId:id,path:path.trim(),text:value.text});
-      setCopy(null);setNotice(tr("副本已保存，原编辑内容保持不变。"));
+      const next=await api<RemoteFile>("editor_window_save_copy",{documentId:id,path:path.trim(),text:value.text});
+      verifySavedText(next.text,value.text);
+      setCopy(null);update(id,d=>({...d,sync:{...d.sync,copySaved:true}}));
     }catch(e){update(id,d=>({...d,error:errorText(e)}));}
-    finally{update(id,d=>({...d,busy:false}));}
+    finally{update(id,d=>({...d,busy:false,sync:{...d.sync,operation:undefined}}));}
   }
   function action(command:string){
     if(active)void editors.current.get(active.id)?.getAction(command)?.run();
@@ -214,15 +217,16 @@ export default function EditorWindow() {
       <button className="button subtle small" disabled={operationLocked||!snapshot.documents.length||anyBusy} onClick={()=>void closeDocuments(snapshot.documents.map(d=>d.id))}>{tr("关闭全部")}</button>
     </header>
     <div className="editor-window-tabs" role="tablist">
-      {snapshot.documents.map(doc=><div key={doc.id} data-document-id={doc.id} title={doc.hostName+" · "+doc.path}
+      {snapshot.documents.map(doc=>{const value=drafts[doc.id]||emptyDraft;const state=fileSyncState(value.sync,dirty(value),!!value.file,value.error);return <div key={doc.id} data-document-id={doc.id} data-sync-state={state} title={doc.hostName+" · "+doc.path}
         className={"session-tab"+(active?.id===doc.id?" selected":"")} role="tab" aria-selected={active?.id===doc.id}
         tabIndex={0} onClick={()=>void select(doc.id)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==="Enter"||e.key===" ")){e.preventDefault();void select(doc.id);}}}>
-        {dirty(drafts[doc.id])&&<span className="editor-window-dirty" title={tr("尚未保存")}>●</span>}
-        {drafts[doc.id]?.error&&<span className="editor-window-error-marker" role="img" aria-label={tr("文件操作失败")} title={drafts[doc.id].error}>!</span>}
+        {dirty(value)&&<span className="editor-window-dirty" title={tr("本地修改未同步")}>●</span>}
+        {value.error&&<span className="editor-window-error-marker" role="img" aria-label={tr("文件操作失败")} title={value.error}>!</span>}
+        {(state==="saved"||state==="saving"||state==="copying"||state==="reading"||(!value.error&&value.sync.failure))&&<FileSyncIndicator sync={value.sync} dirty={dirty(value)} loaded={!!value.file} error={value.error} compact/>}
         <span className="editor-window-tab-name">{filename(doc.path)}</span>
         <small className="editor-window-tab-host">{doc.hostName}</small>
         <button title={tr("关闭 {0}",filename(doc.path))} aria-label={tr("关闭 {0}",filename(doc.path))} disabled={operationLocked||!!drafts[doc.id]?.busy} onClick={e=>{e.stopPropagation();void closeDocuments([doc.id]);}}><X size={13}/></button>
-      </div>)}
+      </div>})}
     </div>
     <div className="editor-window-path" title={active?.path}>{active?active.hostName+"  ·  "+active.path:tr("远程文本编辑器")}</div>
     {error&&<ErrorBox message={error}/>}
@@ -239,7 +243,7 @@ export default function EditorWindow() {
                 editors.current.set(doc.id,editor);
                 editor.onDidChangeCursorPosition(event=>setPositions(old=>({...old,[doc.id]:{line:event.position.lineNumber,column:event.position.column}})));
               }}
-              onChange={text=>{if(known.current.has(doc.id)&&!batchLock.current&&!closeLock.current&&!draftsRef.current[doc.id]?.busy)update(doc.id,d=>({...d,text:text??""}));}}
+              onChange={text=>{if(known.current.has(doc.id)&&!batchLock.current&&!closeLock.current&&!draftsRef.current[doc.id]?.busy)update(doc.id,d=>({...d,text:text??"",sync:{...d.sync,copySaved:false}}));}}
               options={{fontSize:14,minimap:{enabled:false},padding:{top:8},lineNumbers:"on",scrollBeyondLastLine:false,automaticLayout:true,wordWrap:wrap?"on":"off",tabSize:2,readOnly:value.busy||operationLocked,renderWhitespace:"selection"}}
             />
           </div>:value.error?<Empty icon={<FileCode2 size={24}/>} title={tr("无法读取文件")} text={tr("请检查文件大小、类型和访问权限。")}/>:<div className="empty"><Busy text={tr("读取远程文件…")}/></div>}
@@ -247,7 +251,11 @@ export default function EditorWindow() {
       })}
     </div>
     <footer className="editor-window-status">
-      <span role="status">{notice||(active?tr("· 冲突检测已启用"):"EX Shell")}{dirty(draft)?" · "+tr("尚未保存"):""}</span>
+      <div className="editor-window-status-messages">
+        {active?<FileSyncIndicator sync={draft?.sync||{}} dirty={dirty(draft)} loaded={!!draft?.file} error={draft?.error||""}/> : <span>EX Shell</span>}
+        {draft?.sync.copySaved&&<span role="status">{tr("副本已保存，原编辑内容保持不变。")}</span>}
+        {notice&&<span className="editor-window-batch-notice" role="status">{notice}</span>}
+      </div>
       <span>{currentPos?tr("行 {0}，列 {1}",currentPos.line,currentPos.column):""}　UTF-8　{draft?.file?bytes(draft.file.size):""}</span>
     </footer>
     {copy&&<Modal title={tr("另存远程副本")} subtitle={tr("仅写入不存在的新路径，已有文件不会被覆盖。")} onClose={()=>{if(!drafts[copy.id]?.busy)setCopy(null);}}

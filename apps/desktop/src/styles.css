@@ -3532,3 +3532,13 @@ textarea, [contenteditable="true"], pre, .selectable-text,
    layout acknowledges the handoff. It must never accept a stale click. */
 .native-workbench-handoff { position:absolute; inset:0; pointer-events:none; }
 .native-workbench-handoff * { pointer-events:none !important; }
+
+/* File-level synchronization state belongs to the document, not its window. */
+.file-sync-indicator { display:inline-flex; align-items:center; gap:5px; flex-shrink:0; color:var(--muted); }
+.file-sync-indicator[data-sync-state="saved"] { color:var(--green); }
+.file-sync-indicator[data-sync-state="saving"], .file-sync-indicator[data-sync-state="copying"], .file-sync-indicator[data-sync-state="reading"] { color:var(--accent); }
+.file-sync-indicator[data-sync-state="dirty"], .file-sync-indicator[data-sync-state="conflict"] { color:var(--amber); }
+.file-sync-indicator[data-sync-state="failed"], .file-sync-indicator[data-sync-state="read-error"] { color:var(--red); }
+.editor-window-status-messages { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+.editor-window-batch-notice { color:var(--muted); border-left:1px solid var(--border); padding-left:8px; }
+.remote-editor-sync { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
