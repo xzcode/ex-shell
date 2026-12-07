@@ -13,6 +13,7 @@ import { api, bytes, confirmAction, errorText } from "./api";
 import { Busy, Empty, ErrorBox, Field, Modal } from "./ui";
 import { setDraftDirty } from "./drafts";
 import { themePalettes, normalizeThemeId } from "./themePalettes";
+import { FileSyncIndicator, saveFailure, verifySavedText, type FileSync } from "./FileSyncStatus";
 self.MonacoEnvironment = {
   getWorker(_id, label) {
     if (label === "json") return new JsonWorker();
@@ -107,6 +108,7 @@ export default function RemoteEditor({
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sync, setSync] = useState<FileSync>({});
   const dirty = !!file && text !== file.text;
   const draftId = sessionId + ":" + path;
   const mounted = useRef(false);
@@ -142,6 +144,7 @@ export default function RemoteEditor({
     const current = draft.current;
     setDraftDirty(draftId, !!current.file && current.text !== current.file.text);
     setBusy(false);
+    setSync(s => ({...s, operation: undefined}));
   }, [draftId]);
   const applyFile = useCallback((next: RemoteFile) => {
     if (!mounted.current) return;
@@ -156,11 +159,13 @@ export default function RemoteEditor({
       if (confirmDiscard && current.file && current.text !== current.file.text &&
           !(await confirmAction(tr("将放弃本地修改，重新读取远程文件。"), tr("重新载入")))) return;
       if (!mounted.current || !interactiveRef.current) return;
+      setSync(s => ({...s, operation: "read"}));
       const next = await api<RemoteFile>("file_read", {
         sessionId,
         path: target.current,
       });
       applyFile(next);
+      if (mounted.current) setSync({});
     } catch (e) {
       if (mounted.current) setError(errorText(e));
     } finally { finish(); }
@@ -180,6 +185,7 @@ export default function RemoteEditor({
   async function saveFile() {
     const current = draft.current;
     if (saveAs || !current.file || current.text === current.file.text || !begin()) return;
+    setSync(s => ({...s, operation: "save", failure: undefined}));
     try {
       const next = await api<RemoteFile>("file_save", {
         sessionId,
@@ -187,17 +193,23 @@ export default function RemoteEditor({
         text: current.text,
         expectedVersion: current.file.version,
       });
+      verifySavedText(next.text, current.text);
       if (mounted.current) {
         applyFile(next);
+        setSync({savedAt: Date.now()});
         notify(tr("文件已安全保存。"), "success");
       }
     } catch (e) {
-      if (mounted.current) setError(errorText(e));
+      if (mounted.current) {
+        setError(errorText(e));
+        setSync(s => ({...s, failure: saveFailure(e)}));
+      }
     } finally { finish(); }
   }
   async function saveCopy() {
     const current = draft.current;
     if (!current.file || !saveAsPath.trim() || !begin()) return;
+    setSync(s => ({...s, operation: "copy"}));
     try {
       const next = await api<RemoteFile>("file_save", {
         sessionId,
@@ -205,8 +217,10 @@ export default function RemoteEditor({
         text: current.text,
         expectedVersion: "missing",
       });
+      verifySavedText(next.text, current.text);
       if (!mounted.current) return;
       applyFile(next);
+      setSync({savedAt: Date.now()});
       target.current = next.path;
       setTargetPath(next.path);
       setSaveAll(false);
@@ -232,8 +246,10 @@ export default function RemoteEditor({
       wide
       footer={
         <>
-          <span className="footer-note">
-            <FileCode2 size={13} /> UTF-8 · {file ? bytes(file.size) : tr("读取中")}{" "}{tr("· 冲突检测已启用")}</span>
+          <span className="footer-note remote-editor-sync">
+            <FileSyncIndicator sync={sync} dirty={dirty} loaded={!!file} error={error}/>
+            <span>UTF-8 · {file ? bytes(file.size) : tr("读取中")}</span>
+          </span>
           <button
             className="button secondary"
             disabled={busy}
