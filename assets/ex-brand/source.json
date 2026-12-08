@@ -46,5 +46,15 @@
       "source": "SVG wrapper of design/v2.0/rollout/v2.4/icons/ex-shell/native.png"
     }
   },
-  "notes": "Existing status/tray glyphs and application identifiers are unchanged. Mobile builds and native shell appearance still require platform verification."
+  "notes": "Existing status/tray glyphs and application identifiers are unchanged. Mobile builds and native shell appearance still require platform verification.",
+  "macos_native_icon": {
+    "format": "Apple Icon Composer",
+    "source_repository": "xzcode/ex-brand",
+    "source_commit": "f9316ff82217d3156f2bde68af1c15ba3bcd2057",
+    "source_path": "design/v2.0/rollout/v2.4/icons/ex-shell/1024.png",
+    "source_sha256": "36b21232c8806b0f2744e280c4bf8c55599e6fc7c48cfb212b837876a43ed64a",
+    "artwork_path": "apps/desktop/src-tauri/icons/AppIcon.icon/Assets/artwork.png",
+    "artwork_sha256": "511ff6865e3ae4375efb21d42aa625db1a98c4484e1c925711a94227aab61d49",
+    "adaptation": "Crop transparent legacy margins to the centered 820px square, extend nearby opaque colors at the corners, resize to a full-bleed 1024px RGB canvas. macOS applies its own mask; existing ICNS and Windows/Linux assets remain unchanged."
+  }
 }

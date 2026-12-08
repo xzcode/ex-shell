@@ -111,6 +111,24 @@ jobs:
       - name: Linux desktop prerequisites
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Select Xcode 26 or newer for native app icon
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          major="$(xcodebuild -version | awk 'NR == 1 {split($2,v,"."); print v[1]}')"
+          if [ "${major:-0}" -lt 26 ]; then
+            shopt -s nullglob
+            candidates=(/Applications/Xcode_26*.app)
+            test "${#candidates[@]}" -gt 0
+            developer_dir="${candidates[${#candidates[@]}-1]}/Contents/Developer"
+            export DEVELOPER_DIR="$developer_dir"
+            echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+          major="$(xcodebuild -version | awk 'NR == 1 {split($2,v,"."); print v[1]}')"
+          test "$major" -ge 26
+          xcrun --find actool
       - name: Install dependencies
         working-directory: apps/desktop
         run: npm ci
@@ -140,6 +158,15 @@ jobs:
           test -d "${apps[0]}"
           binary_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${apps[0]}/Contents/Info.plist")"
           test "$(lipo -archs "${apps[0]}/Contents/MacOS/$binary_name")" = arm64
+          # The native asset catalog prevents Tahoe from wrapping the legacy icon.
+          resources="${apps[0]}/Contents/Resources"
+          test -s "$resources/Assets.car"
+          icon_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "${apps[0]}/Contents/Info.plist")"
+          test -n "$icon_name"
+          legacy_icon="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "${apps[0]}/Contents/Info.plist")"
+          test -s "$resources/$legacy_icon" || test -s "$resources/$legacy_icon.icns"
+          xcrun assetutil --info "$resources/Assets.car" > "$RUNNER_TEMP/ex-shell-icon-catalog.json"
+          test -s "$RUNNER_TEMP/ex-shell-icon-catalog.json"
           codesign --verify --deep --strict "${apps[0]}"
       - name: Stage native installer and checksums
         run: python scripts/release_desktop.py stage ${{ matrix.name }}
