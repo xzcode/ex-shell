@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Editor from "@monaco-editor/react";
 import type * as monaco from "monaco-editor";
-import { Save, SaveAll, Copy, RefreshCw, Search, Replace, WrapText, X, FileCode2 } from "lucide-react";
+import { Save, SaveAll, Copy, RefreshCw, Search, Replace, WrapText, X, FileCode2, CheckCircle2 } from "lucide-react";
 import { api, bytes, confirmAction, errorText } from "./api";
 import { tr, useLocale } from "./i18n";
 import { language, useEditorTheme } from "./RemoteEditor";
 import { Busy, Empty, ErrorBox, Modal, Field } from "./ui";
 import type { RemoteFile } from "./types";
-import { FileSyncIndicator, fileSyncState, saveFailure, verifySavedText, type FileSync } from "./FileSyncStatus";
+import { FileSyncIndicator, fileSyncState, saveFailure, verifySavedText, compareRemoteFile, type FileSync } from "./FileSyncStatus";
 
 type Doc = {id:string;sessionId:string;hostName:string;path:string;plainText:boolean};
 type Snapshot = {documents:Doc[];activeId:string|null;closeRequested:number;theme:string};
@@ -48,7 +48,7 @@ export default function EditorWindow() {
       const file=await api<RemoteFile>("editor_window_read",{documentId:id});
       if(known.current.has(id)) update(id,()=>({file,text:file.text,busy:false,error:"",sync:{}}));
     } catch(e) {
-      if(known.current.has(id)) update(id,d=>({...d,busy:false,error:errorText(e),sync:{...d.sync,operation:undefined}}));
+      if(known.current.has(id)) update(id,d=>({...d,busy:false,error:errorText(e),sync:{...d.sync,operation:undefined,failure:"read-error"}}));
     }
   },[update]);
   const accept=useCallback((next:Snapshot)=>{
@@ -156,6 +156,25 @@ export default function EditorWindow() {
       setNotice(tr("批量保存：成功 {0}，失败 {1}。",saved,ids.length-saved));
     }finally{batchLock.current=false;setBatchSaving(false);}
   }
+  async function verifyRemote(id:string){
+    const value=draftsRef.current[id];
+    if(closeLock.current||batchLock.current||!known.current.has(id)||!value?.file||value.busy)return;
+    const baseline=value.file;
+    setNotice("");
+    update(id,d=>({...d,busy:true,error:"",sync:{...d.sync,operation:"verify",failure:undefined,copySaved:false}}));
+    try{
+      const next=await api<RemoteFile>("editor_window_read",{documentId:id});
+      if(!known.current.has(id))return;
+      update(id,d=>{
+        const result=compareRemoteFile(next,baseline,d.text);
+        if(result==="verified")return {...d,file:next,busy:false,error:"",sync:{verifiedAt:Date.now()}};
+        if(result==="dirty")return {...d,busy:false,error:"",sync:{}};
+        return {...d,busy:false,error:tr("服务端文件已变化，当前内容已保留。"),sync:{failure:"conflict"}};
+      });
+    }catch(e){
+      if(known.current.has(id))update(id,d=>({...d,busy:false,error:errorText(e),sync:{...d.sync,operation:undefined,failure:"verify-error"}}));
+    }
+  }
   async function reload(id:string){
     if(closeLock.current||batchLock.current||draftsRef.current[id]?.busy)return;
     if(dirty(draftsRef.current[id])&&!(await confirmAction(tr("将放弃本地修改，重新读取远程文件。"),tr("重新载入"))))return;
@@ -205,6 +224,7 @@ export default function EditorWindow() {
         <button className="button secondary small" disabled={operationLocked||!anyDirty||anyBusy} onClick={()=>void saveAll()}><SaveAll size={14}/>{tr("保存全部")}</button>
         <button className="button secondary small" disabled={operationLocked||!active||!draft?.file||draft.busy} onClick={()=>active&&setCopy({id:active.id,path:active.path+".copy"})}><Copy size={14}/>{tr("另存副本")}</button>
         <button className="button secondary small" disabled={operationLocked||!active||!!draft?.busy} onClick={()=>active&&void reload(active.id)}><RefreshCw size={14}/>{tr("重新载入")}</button>
+        <button className="button secondary small" disabled={operationLocked||!active||!draft?.file||draft.busy} title={tr("只读取服务端文件并比较内容，不上传或丢弃修改。")} onClick={()=>active&&void verifyRemote(active.id)}><CheckCircle2 size={14}/>{tr("校验服务端")}</button>
       </div>
       <span className="toolbar-separator"/>
       <div className="editor-menu-group">
@@ -222,7 +242,7 @@ export default function EditorWindow() {
         tabIndex={0} onClick={()=>void select(doc.id)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==="Enter"||e.key===" ")){e.preventDefault();void select(doc.id);}}}>
         {dirty(value)&&<span className="editor-window-dirty" title={tr("本地修改未同步")}>●</span>}
         {value.error&&<span className="editor-window-error-marker" role="img" aria-label={tr("文件操作失败")} title={value.error}>!</span>}
-        {(state==="saved"||state==="saving"||state==="copying"||state==="reading"||(!value.error&&value.sync.failure))&&<FileSyncIndicator sync={value.sync} dirty={dirty(value)} loaded={!!value.file} error={value.error} compact/>}
+        {(state==="saved"||state==="verified"||state==="saving"||state==="copying"||state==="reading"||state==="verifying"||(!value.error&&value.sync.failure))&&<FileSyncIndicator sync={value.sync} dirty={dirty(value)} loaded={!!value.file} error={value.error} compact/>}
         <span className="editor-window-tab-name">{filename(doc.path)}</span>
         <small className="editor-window-tab-host">{doc.hostName}</small>
         <button title={tr("关闭 {0}",filename(doc.path))} aria-label={tr("关闭 {0}",filename(doc.path))} disabled={operationLocked||!!drafts[doc.id]?.busy} onClick={e=>{e.stopPropagation();void closeDocuments([doc.id]);}}><X size={13}/></button>
