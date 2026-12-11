@@ -7,13 +7,13 @@ import JsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker";
 import CssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/esm/vs/language/html/html.worker?worker";
 import TsWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker";
-import { Save, SaveAll, RefreshCw, FileCode2 } from "lucide-react";
+import { Save, SaveAll, RefreshCw, FileCode2, CheckCircle2 } from "lucide-react";
 import type { Notify, RemoteFile } from "./types";
 import { api, bytes, confirmAction, errorText } from "./api";
 import { Busy, Empty, ErrorBox, Field, Modal } from "./ui";
 import { setDraftDirty } from "./drafts";
 import { themePalettes, normalizeThemeId } from "./themePalettes";
-import { FileSyncIndicator, saveFailure, verifySavedText, type FileSync } from "./FileSyncStatus";
+import { FileSyncIndicator, saveFailure, verifySavedText, compareRemoteFile, type FileSync } from "./FileSyncStatus";
 self.MonacoEnvironment = {
   getWorker(_id, label) {
     if (label === "json") return new JsonWorker();
@@ -167,7 +167,10 @@ export default function RemoteEditor({
       applyFile(next);
       if (mounted.current) setSync({});
     } catch (e) {
-      if (mounted.current) setError(errorText(e));
+      if (mounted.current) {
+        setError(errorText(e));
+        setSync(s => ({...s, failure: "read-error"}));
+      }
     } finally { finish(); }
   }, [sessionId, begin, finish, applyFile]);
   useEffect(() => { void load(); }, [load]);
@@ -182,6 +185,30 @@ export default function RemoteEditor({
       if (mounted.current) setError(errorText(e));
     } finally { finish(); }
   }, [saveAs, begin, finish, onClose]);
+  async function verifyRemote() {
+    const current = draft.current;
+    if (saveAs || !current.file || !begin()) return;
+    setSync(s => ({...s, operation: "verify", failure: undefined}));
+    try {
+      const next = await api<RemoteFile>("file_read", {sessionId, path: current.file.path});
+      if (!mounted.current) return;
+      const result = compareRemoteFile(next, current.file, current.text);
+      if (result === "verified") {
+        applyFile(next);
+        setSync({verifiedAt: Date.now()});
+      } else if (result === "dirty") {
+        setSync({});
+      } else {
+        setError(tr("服务端文件已变化，当前内容已保留。"));
+        setSync({failure: "conflict"});
+      }
+    } catch (e) {
+      if (mounted.current) {
+        setError(errorText(e));
+        setSync(s => ({...s, failure: "verify-error"}));
+      }
+    } finally { finish(); }
+  }
   async function saveFile() {
     const current = draft.current;
     if (saveAs || !current.file || current.text === current.file.text || !begin()) return;
@@ -256,6 +283,12 @@ export default function RemoteEditor({
             onClick={() => void load(true)}
           >
             <RefreshCw size={14} />{tr("重新载入")}</button>
+          <button
+            className="button secondary"
+            disabled={!file || busy || !interactive || saveAs}
+            title={tr("只读取服务端文件并比较内容，不上传或丢弃修改。")}
+            onClick={() => void verifyRemote()}
+          ><CheckCircle2 size={14} />{tr("校验服务端")}</button>
           <button
             className="button secondary"
             disabled={!file || busy}

@@ -9,7 +9,7 @@ test("standalone remote editor retains independent drafts, saves by version, and
     let snapshot={documents:[...documents],activeId:"one" as string|null,closeRequested:0,theme:"gray"};
     let confirm=false, conflict=false, callbacks=0;
     let holdSave: (()=>void)|null=null;
-    let pauseNextSave=false;
+    let pauseNextSave=false, failNextRead=false;
     const calls:Array<{command:string;args:any}>=[];
     Object.defineProperty(window,"isTauri",{value:true});
     Object.defineProperty(window,"__TAURI_INTERNALS__",{value:{
@@ -19,7 +19,10 @@ test("standalone remote editor retains independent drafts, saves by version, and
         calls.push({command,args});
         switch(command){
           case "editor_window_snapshot":return snapshot;
-          case "editor_window_read":return {...files[args.documentId]};
+          case "editor_window_read":{
+            if(failNextRead){failNextRead=false;throw {code:"READ_FAILED",message:"Fixture remote read failed"};}
+            return {...files[args.documentId]};
+          }
           case "editor_window_select":snapshot={...snapshot,activeId:args.documentId};return null;
           case "editor_window_save":{
             if(pauseNextSave){pauseNextSave=false;await new Promise<void>(resolve=>{holdSave=resolve;});}
@@ -40,7 +43,7 @@ test("standalone remote editor retains independent drafts, saves by version, and
         }
       }
     }});
-    Object.defineProperty(window,"__editorFixture",{value:{calls:()=>calls,allowClose:(v:boolean)=>{confirm=v;},pauseSave:()=>{pauseNextSave=true;},releaseSave:()=>{holdSave?.();holdSave=null;},conflict:(v:boolean)=>{conflict=v;},nativeClose:()=>{snapshot={...snapshot,closeRequested:snapshot.closeRequested+1};}}});
+    Object.defineProperty(window,"__editorFixture",{value:{calls:()=>calls,allowClose:(v:boolean)=>{confirm=v;},pauseSave:()=>{pauseNextSave=true;},releaseSave:()=>{holdSave?.();holdSave=null;},conflict:(v:boolean)=>{conflict=v;},setRemote:(id:string,text:string)=>{files[id]={...files[id],text,version:files[id].version+"r",size:text.length};},failRead:()=>{failNextRead=true;},nativeClose:()=>{snapshot={...snapshot,closeRequested:snapshot.closeRequested+1};}}});
   });
   await page.setViewportSize({width:1200,height:800});
   await page.goto("/");
@@ -118,7 +121,37 @@ test("standalone remote editor retains independent drafts, saves by version, and
   await tabs.first().click();
   await expect(sync).toHaveAttribute("data-sync-state","saved");
   await expect(page.locator(".editor-window-status")).not.toContainText("副本已保存");
+  // Read-only verification has a separate timestamp and never sends a save.
+  const writesBefore=(await fixture()).filter((c:any)=>c.command==="editor_window_save"||c.command==="editor_window_save_copy").length;
+  const verify=page.getByRole("button",{name:"校验服务端",exact:true});
+  await verify.click();
+  await expect(sync).toHaveAttribute("data-sync-state","verified");
+  await expect(sync).toHaveText(/已校验服务端内容 · \d{2}:\d{2}:\d{2}/);
+  await page.evaluate(()=>(window as any).__editorFixture.setRemote("one","alpha changed on server"));
+  await verify.click();
+  await expect(sync).toHaveAttribute("data-sync-state","conflict");
+  await expect(editor.locator(".view-lines")).toContainText("alpha batch edit");
+  await page.evaluate(()=>(window as any).__editorFixture.failRead());
+  await verify.click();
+  await expect(sync).toHaveAttribute("data-sync-state","verify-error");
+  await expect(pane).toContainText("Fixture remote read failed");
+  await expect(editor.locator(".view-lines")).toContainText("alpha batch edit");
   await tabs.last().click();
+  await expect(sync).toHaveAttribute("data-sync-state","conflict");
+  // Server unchanged: a different local draft remains dirty, not synchronized.
+  await verify.click();
+  await expect(sync).toHaveAttribute("data-sync-state","dirty");
+  await expect(editor.locator(".view-lines")).toContainText("beta edited");
+  // Content equality can recover a write whose acknowledgement was lost.
+  await page.evaluate(()=>(window as any).__editorFixture.setRemote("two","beta edited"));
+  await verify.click();
+  await expect(sync).toHaveAttribute("data-sync-state","verified");
+  await expect(tabs.last().locator(".editor-window-dirty")).toHaveCount(0);
+  expect((await fixture()).filter((c:any)=>c.command==="editor_window_save"||c.command==="editor_window_save_copy")).toHaveLength(writesBefore);
+  await tabs.first().click();
+  await expect(sync).toHaveAttribute("data-sync-state","verify-error");
+  await tabs.last().click();
+  await type("beta pending close");
   await page.evaluate(()=>(window as any).__editorFixture.nativeClose());
   await expect.poll(async()=>(await fixture()).filter((c:any)=>c.command.startsWith("plugin:dialog|")).length).toBeGreaterThan(0);
   await expect(tabs).toHaveCount(2);
@@ -128,5 +161,5 @@ test("standalone remote editor retains independent drafts, saves by version, and
     (window as any).__editorFixture.nativeClose();
   });
   await expect(tabs).toHaveCount(0);
-  expect((await fixture()).filter((c:any)=>c.command==="editor_window_read")).toHaveLength(2);
+  expect((await fixture()).filter((c:any)=>c.command==="editor_window_read")).toHaveLength(7);
 });
