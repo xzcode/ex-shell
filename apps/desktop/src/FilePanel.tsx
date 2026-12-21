@@ -1244,6 +1244,7 @@ export function FilePanel({
             <>
               <button
                 className="button secondary"
+                disabled={working}
                 onClick={() => setOperation(null)}
               >{tr("取消")}</button>
               <button
@@ -1265,6 +1266,8 @@ export function FilePanel({
             }
           >
             <input
+              aria-label={operation.kind === "chmod" ? tr("八进制权限") : tr("名称")}
+              disabled={working}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => {
