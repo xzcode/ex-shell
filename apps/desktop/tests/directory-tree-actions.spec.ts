@@ -115,14 +115,23 @@ test("directory tree commands use the right-click target, preserve navigation, a
   await expect(panel).toHaveAttribute("data-loaded-path","/app/sibling");
   await expect(node("/app/sibling/renamed")).toHaveCount(0);
   await open("/app/sibling");
+  // The dialog plugin can implement ask via the message IPC command. Observe
+  // the new confirmation rather than assuming a particular command or count.
+  const confirmations=async()=>(await calls()).filter((c:any)=>c.cmd==="plugin:dialog|ask"||c.cmd==="plugin:dialog|message");
+  const beforeCancel=(await confirmations()).length;
   await page.evaluate(()=>(window as any).__treeFixture.allow(false));
   await act("递归删除目录…");
-  await expect.poll(async()=>(await calls()).filter((c:any)=>c.cmd==="plugin:dialog|ask").length).toBeGreaterThan(1);
+  await expect.poll(async()=>(await confirmations()).length).toBe(beforeCancel+1);
+  expect(JSON.stringify((await confirmations()).at(-1)?.args)).toContain("/app/sibling");
   expect((await calls()).filter((c:any)=>c.cmd==="sftp_remove_tree")).toHaveLength(0);
+  await expect(node("/app/sibling")).toBeVisible();
+  await expect(panel).toHaveAttribute("data-loaded-path","/app/sibling");
   await page.evaluate(()=>(window as any).__treeFixture.allow(true));
   await open("/app/sibling");
   await act("递归删除目录…");
   await expectCall("sftp_remove_tree",{sessionId:"tree-session",path:"/app/sibling"});
+  expect((await confirmations()).length).toBe(beforeCancel+2);
+  expect(JSON.stringify((await confirmations()).at(-1)?.args)).toContain("/app/sibling");
   await expect(panel).toHaveAttribute("data-loaded-path","/app");
   await expect(node("/app/sibling")).toHaveCount(0);
 });
