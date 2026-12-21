@@ -3542,3 +3542,9 @@ textarea, [contenteditable="true"], pre, .selectable-text,
 .editor-window-status-messages { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
 .editor-window-batch-notice { color:var(--muted); border-left:1px solid var(--border); padding-left:8px; }
 .remote-editor-sync { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+
+/* Directory context target is independent of the currently browsed directory. */
+.folder-tree-row.context-target { outline:1px solid var(--accent); outline-offset:-1px; background:var(--hover); color:var(--text); }
+.tree-context-path { padding:5px 9px; font-size:11px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.file-context-menu .tree-context-path ~ button { justify-content:flex-start; gap:8px; }
+.file-context-menu .tree-context-path ~ button > svg { flex:0 0 auto; }

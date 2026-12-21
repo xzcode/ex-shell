@@ -130,6 +130,8 @@ export const en: Readonly<Record<string, string>> = {
   "收起 {0}": "Collapse {0}",
   "展开 {0}": "Expand {0}",
   "远程目录树": "Remote directory tree",
+  "目录管理菜单": "Directory context menu",
+  "新建文件夹": "New folder",
   "收起根目录": "Collapse root directory",
   "展开根目录": "Expand root directory",
   "远程文件 {0} 已存在。是否覆盖？": "Remote file {0} already exists. Overwrite it?",

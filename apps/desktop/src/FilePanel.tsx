@@ -43,7 +43,7 @@ import {
   savePath,
 } from "./api";
 import { Busy, Empty, ErrorBox, Field, IconButton, Modal } from "./ui";
-import { DirectoryTree } from "./DirectoryTree";
+import { DirectoryTree, withinDirectory, type TreeRefresh } from "./DirectoryTree";
 import { ResizeHandle } from "./ResizeHandle";
 import { defaultWorkspace } from "./types";
 import { FILE_CHECK_COLUMN_WIDTH, FILE_COLUMN_MAX_WIDTH, fileTableWidth, fitFileColumnWidths, resizeFileColumnWidths } from "./fileColumnLayout";
@@ -92,6 +92,9 @@ export function FilePanel({
     if (active) setActivated(true);
   }, [active]);
   const [path, setPath] = useState(".");
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  const [treeRefresh, setTreeRefresh] = useState<TreeRefresh | null>(null);
   const [inputPath, setInputPath] = useState(".");
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
@@ -105,11 +108,12 @@ export function FilePanel({
     try { return localStorage.getItem("shell-ex-default-text-editor") === "plain"; }
     catch { return false; }
   });
-  const [menu, setMenu] = useState<{ x: number; y: number; targets: FileEntry[]; section: "open" | "editor" | "new" | null } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; targets: FileEntry[]; section: "open" | "editor" | "new" | null; treePath?: string } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [operation, setOperation] = useState<{
     kind: "mkdir" | "touch" | "rename" | "chmod";
     entry?: FileEntry;
+    directory?: string;
   } | null>(null);
   const [value, setValue] = useState("");
   const [working, setWorking] = useState(false);
@@ -142,6 +146,7 @@ export function FilePanel({
     localRoot: string;
     remoteRoot: string;
     direction: "upload" | "download";
+    sessionId: string;
   } | null>(null);
   const [conflict, setConflict] = useState<"skip" | "overwrite">("skip");
   const request = useRef(0);
@@ -189,6 +194,8 @@ export function FilePanel({
   const remote = normalRemote && elevated ? { ...normalRemote, id: elevated.id } : normalRemote;
   const sessionIdentity = useRef(remote?.id);
   sessionIdentity.current = active ? remote?.id : undefined;
+  const remoteScope = useRef(remote?.id);
+  remoteScope.current = remote?.id;
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -314,7 +321,7 @@ export function FilePanel({
     }
   }
   const load = useCallback(async (preserveSelection = false) => {
-    if (!remote || !mounted.current) return;
+    if (!remote || !mounted.current || remoteScope.current !== remote.id || pathRef.current !== path) return;
     const serial = ++request.current;
     setLoading(true);
     setError("");
@@ -325,6 +332,7 @@ export function FilePanel({
         setEntries([]);
         setLoadedPath(null);
         setSelected(new Set());
+        pathRef.current = canonical;
         setPath(canonical);
         // Do not overwrite a new, unsubmitted address while resolving the
         // previous address. A submitted navigation invalidates this request.
@@ -347,6 +355,8 @@ export function FilePanel({
       if (serial === request.current) setLoading(false);
     }
   }, [remote?.id, path]);
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
   useEffect(() => {
     setPath(".");
     setInputPath(".");
@@ -403,7 +413,8 @@ export function FilePanel({
   function navigate(next: string) {
     const destination = next || ".";
     setMenu(null);
-    if (destination !== path) {
+    if (destination !== pathRef.current) {
+      pathRef.current = destination;
       // Invalidate before React's next effect cleanup. An older realpath/list
       // response may already be queued while the user submits a new address.
       request.current++;
@@ -418,7 +429,7 @@ export function FilePanel({
   }
   useEffect(() => {
     setMenu(null);
-  }, [path, loading, working]);
+  }, [path, loading, working, remote?.id]);
   useEffect(() => {
     if (!menu) return;
     const outside = (e: PointerEvent) => {
@@ -474,27 +485,50 @@ export function FilePanel({
     setSelected(new Set(targets.map((item) => item.path)));
     setMenu({ x, y, targets, section: null });
   }
-  async function copyPaths(targets: FileEntry[]) {
+  function openTreeContext(x: number, y: number, directory: string, entry?: FileEntry) {
+    if (working || loading || sudoBusy || !activeRef.current || !visibleRef.current) return;
+    setMenu({ x, y, targets: entry ? [entry] : [], section: null, treePath: directory });
+  }
+  function refreshTree(paths: string[], removed: string[] = [], expand?: string) {
+    if (!remote || !mounted.current || remoteScope.current !== remote.id) return;
+    setTreeRefresh({sessionId: remote.id, paths, removed, expand});
+  }
+  function refreshMutation(paths: string[], removed: string[] = [], renamedTo?: string) {
+    if (!remote || !mounted.current || remoteScope.current !== remote.id) return;
+    refreshTree(paths, removed);
+    const current = pathRef.current;
+    const affected = removed.find(dir => withinDirectory(current, dir));
+    if (affected) navigate(renamedTo ? renamedTo + current.slice(affected.length) : parentPath(affected));
+    else if (paths.includes(current)) void latestLoad.current(true);
+  }
+  function refreshDirectory(directory: string) {
+    refreshTree([directory], [], directory);
+    if (pathRef.current === directory) void latestLoad.current(true);
+  }
+  async function copyPaths(targets: FileEntry[], directory = path) {
     try {
-      await navigator.clipboard.writeText(targets.length ? targets.map((item) => item.path).join("\n") : path);
+      await navigator.clipboard.writeText(targets.length ? targets.map((item) => item.path).join("\n") : directory);
       notify(tr("路径已复制。"), "success");
     } catch (e) {
       notify(errorText(e), "error");
     }
   }
-  async function upload(paths?: string[]) {
+  async function upload(paths?: string[], directory = path) {
     if (!remote || sudoBusy) return;
     try {
       const result = paths || (await chooseFile({ multiple: true }));
       if (!result || sessionIdentity.current !== remote.id) return;
+      const destinationEntries = directory === path && loadedPath === path ? entries :
+        await api<FileEntry[]>("sftp_list", {sessionId: remote.id, path: directory});
+      if (sessionIdentity.current !== remote.id) return;
       for (const localPath of typeof result === "string" ? [result] : result) {
         if (sessionIdentity.current !== remote.id) return;
         const name = localPath.split(/[\\/]/).pop()!;
-        const exists = entries.some((f) => f.name === name);
+        const exists = destinationEntries.some((f) => f.name === name);
         if (
           exists &&
           !(await confirmAction(
-            tr("远程文件 {0} 已存在。是否覆盖？", joinPath(path, name)),
+            tr("远程文件 {0} 已存在。是否覆盖？", joinPath(directory, name)),
             tr("覆盖远程文件"),
           ))
         )
@@ -504,7 +538,7 @@ export function FilePanel({
           sessionId: remote.id,
           direction: "upload",
           localPath,
-          remotePath: joinPath(path, name),
+          remotePath: joinPath(directory, name),
           overwrite: exists,
         });
       }
@@ -549,6 +583,7 @@ export function FilePanel({
   async function planDirectory(
     direction: "upload" | "download",
     entry?: FileEntry,
+    directory = path,
   ) {
     if (!remote) return;
     setWorking(true);
@@ -574,11 +609,11 @@ export function FilePanel({
         localRoot:
           direction === "upload" ? selected : joinPath(selected, rootName),
         remoteRoot:
-          direction === "upload" ? joinPath(path, rootName) : entry!.path,
+          direction === "upload" ? joinPath(directory, rootName) : entry!.path,
       });
       if (sessionIdentity.current !== remote.id) return;
       setConflict("skip");
-      setDirectoryPlan({ ...plan, direction });
+      setDirectoryPlan({ ...plan, direction, sessionId: remote.id });
     } catch (e) {
       notify(errorText(e), "error");
     } finally {
@@ -586,7 +621,7 @@ export function FilePanel({
     }
   }
   async function startDirectory() {
-    if (!directoryPlan || sudoBusy) return;
+    if (!directoryPlan || sudoBusy || sessionIdentity.current !== directoryPlan.sessionId) return;
     setWorking(true);
     try {
       const result = await api<{
@@ -596,6 +631,7 @@ export function FilePanel({
         errors: string[];
       }>("transfer_start_directory", { planId: directoryPlan.id, conflict });
       setDirectoryPlan(null);
+      if (directoryPlan.direction === "upload") refreshMutation([parentPath(directoryPlan.remoteRoot)]);
       notify(
         tr("已加入 {0} 项传输，跳过 {1} 项。", result.queued, result.skipped),
         result.errors.length ? "info" : "success",
@@ -665,7 +701,7 @@ export function FilePanel({
     }
   }
   async function recursiveRemove(entry: FileEntry) {
-    if (!remote || !entry.isDir || entry.isSymlink) return;
+    if (!remote || working || sudoBusy || entry.path === "/" || !entry.isDir || entry.isSymlink) return;
     if (!(await confirmAction(
       tr("将永久递归删除目录及其所有内容：\n{0}\n\n此操作无法撤销。程序不会跟随符号链接。", entry.path),
       tr("确认递归删除"),
@@ -674,16 +710,18 @@ export function FilePanel({
     setWorking(true);
     try {
       await api("sftp_remove_tree", { sessionId: remote.id, path: entry.path });
+      refreshMutation([parentPath(entry.path)], [entry.path]);
       notify(tr("已删除选中的项目。"), "success");
     } catch (e) {
       notify(errorText(e), "error");
+      const current = pathRef.current;
+      refreshMutation([parentPath(entry.path), entry.path, ...(withinDirectory(current, entry.path) ? [current] : [])]);
     } finally {
       setWorking(false);
-      await load();
     }
   }
   async function remove(targets = entries.filter((f) => selected.has(f.path))) {
-    if (!remote || !targets.length) return;
+    if (!remote || working || sudoBusy || !targets.length || targets.some(f => f.path === "/")) return;
     if (
       !(await confirmAction(
         tr("将删除 {0} 项：\n{1}\n\n删除无法撤销。非空目录不会递归删除。", targets.length, targets.map((f) => f.path).join("\n")),
@@ -693,24 +731,30 @@ export function FilePanel({
       return;
     if (sessionIdentity.current !== remote.id) return;
     setWorking(true);
+    const removed: string[] = [];
     try {
-      for (const f of targets)
+      for (const f of targets) {
+        if (sessionIdentity.current !== remote.id) break;
         await api("sftp_remove", {
           sessionId: remote.id,
           path: f.path,
           isDir: f.isDir,
         });
-      notify(tr("已删除选中的项目。"), "success");
-      await load();
+        if (f.isDir && !f.isSymlink) removed.push(f.path);
+      }
+      if (sessionIdentity.current === remote.id) notify(tr("已删除选中的项目。"), "success");
     } catch (e) {
       notify(errorText(e), "error");
-      await load();
     } finally {
+      refreshMutation(targets.map(f => parentPath(f.path)), removed);
       setWorking(false);
     }
   }
   async function applyOperation() {
-    if (!remote || !operation) return;
+    if (!remote || !operation || working || sudoBusy || sessionIdentity.current !== remote.id) return;
+    const directory = operation.directory ?? path;
+    const entry = operation.entry;
+    if (entry?.path === "/") return;
     setWorking(true);
     try {
       if (operation.kind === "mkdir" || operation.kind === "touch") {
@@ -718,16 +762,19 @@ export function FilePanel({
           throw new Error(tr("请输入单个文件名。"));
         await api(operation.kind === "mkdir" ? "sftp_mkdir" : "sftp_create_file", {
           sessionId: remote.id,
-          path: joinPath(path, value),
+          path: joinPath(directory, value),
         });
+        refreshMutation([directory]);
       } else if (operation.kind === "rename") {
-        if (!value || value.includes("/") || value === "." || value === "..")
+        if (!value || value.includes("/") || value.includes("\0") || value === "." || value === "..")
           throw new Error(tr("请输入单个文件名。"));
+        const destination = joinPath(parentPath(entry!.path), value);
         await api("sftp_rename", {
           sessionId: remote.id,
-          from: operation.entry!.path,
-          to: joinPath(parentPath(operation.entry!.path), value),
+          from: entry!.path,
+          to: destination,
         });
+        refreshMutation([parentPath(entry!.path)], entry!.isDir && !entry!.isSymlink ? [entry!.path] : [], destination);
       } else {
         if (!/^[0-7]{3,4}$/.test(value))
           throw new Error(tr("权限应为三到四位八进制，例如 644、755。"));
@@ -736,9 +783,9 @@ export function FilePanel({
           path: operation.entry!.path,
           mode: parseInt(value, 8),
         });
+        refreshMutation([parentPath(entry!.path)]);
       }
       setOperation(null);
-      await load();
     } catch (e) {
       notify(errorText(e), "error");
     } finally {
@@ -769,8 +816,8 @@ export function FilePanel({
     setMenu(null);
     action();
   }
-  function showOperation(kind: "mkdir" | "touch" | "rename" | "chmod", entry?: FileEntry) {
-    setOperation({ kind, entry });
+  function showOperation(kind: "mkdir" | "touch" | "rename" | "chmod", entry?: FileEntry, directory = path) {
+    setOperation({ kind, entry, directory });
     setValue(kind === "rename" ? entry!.name : kind === "chmod" ? ((entry!.permissions || 0) & 0o7777).toString(8) : "");
   }
   return (
@@ -806,7 +853,7 @@ export function FilePanel({
         </form>
         <IconButton
           title={tr("刷新文件列表")}
-          onClick={() => void load()}
+          onClick={() => { refreshTree([path]); void load(); }}
           disabled={loading}
         >
           <RefreshCw size={15} className={loading ? "spin" : ""} />
@@ -830,8 +877,7 @@ export function FilePanel({
         <IconButton
           title={tr("新建目录")}
           onClick={() => {
-            setOperation({ kind: "mkdir" });
-            setValue("");
+            showOperation("mkdir");
           }}
         >
           <FolderPlus size={15} />
@@ -881,7 +927,8 @@ export function FilePanel({
       </div>}
       <div className="file-explorer" ref={explorerRef}>
         <DirectoryTree key={remote.id} sessionId={remote.id} currentPath={path}
-          onNavigate={navigate} width={Math.min(treeWidth, maxTreeWidth)} />
+          onNavigate={navigate} onContextMenu={openTreeContext} contextPath={menu?.treePath}
+          refresh={treeRefresh} width={Math.min(treeWidth, maxTreeWidth)} />
         <ResizeHandle label={tr("调整目录树宽度")} value={Math.min(treeWidth, maxTreeWidth)}
           min={120} max={maxTreeWidth} onChange={onTreeWidth}
           onReset={() => onTreeWidth(defaultWorkspace.fileTreeWidth)} />
@@ -1036,7 +1083,7 @@ export function FilePanel({
           ref={menuRef}
           className="file-context-menu"
           role="menu"
-          aria-label={tr("文件管理菜单")}
+          aria-label={tr(menu.treePath !== undefined ? "目录管理菜单" : "文件管理菜单")}
           style={{
             left: Math.max(6, Math.min(menu.x, window.innerWidth - 246)),
             top: Math.max(6, Math.min(menu.y, window.innerHeight - 430)),
@@ -1052,7 +1099,25 @@ export function FilePanel({
             buttons[(index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
           }}
         >
-          <button role="menuitem" onClick={() => runMenu(() => void load())}>{tr("刷新")}</button>
+          {menu.treePath !== undefined ? <>
+             <div className="tree-context-path" title={menu.treePath}>{menu.treePath}</div>
+             <button role="menuitem" onClick={() => runMenu(() => refreshDirectory(menu.treePath!))}><RefreshCw size={14}/>{tr("刷新")}</button>
+             <div className="menu-divider" role="separator" />
+             <button role="menuitem" onClick={() => runMenu(() => showOperation("mkdir", undefined, menu.treePath!))}><FolderPlus size={14}/>{tr("新建文件夹")}</button>
+             <button role="menuitem" disabled={!single} onClick={() => runMenu(() => showOperation("rename", single))}><Pencil size={14}/>{tr("重命名")}</button>
+             <button role="menuitem" className="menu-danger" disabled={!single} onClick={() => runMenu(() => void remove(menuTargets))}><Trash2 size={14}/>{tr("删除")}</button>
+             <button role="menuitem" className="menu-danger" disabled={!single} onClick={() => runMenu(() => void recursiveRemove(single!))}><Trash2 size={14}/>{tr("递归删除目录…")}</button>
+             <div className="menu-divider" role="separator" />
+             <button role="menuitem" onClick={() => runMenu(() => void copyPaths(menuTargets, menu.treePath!))}>{tr("复制路径")}</button>
+             <div className="menu-divider" role="separator" />
+             <button role="menuitem" disabled={!single || sudoBusy} onClick={() => runMenu(() => void download(single!))}><Download size={14}/>{tr("下载")}</button>
+             <button role="menuitem" disabled={sudoBusy} onClick={() => runMenu(() => void upload(undefined, menu.treePath!))}><Upload size={14}/>{tr("上传…")}</button>
+             <button role="menuitem" disabled={sudoBusy} onClick={() => runMenu(() => void planDirectory("upload", undefined, menu.treePath!))}><FolderUp size={14}/>{tr("上传文件夹")}</button>
+             <button role="menuitem" disabled={!canPack} onClick={() => runMenu(() => void archiveDownload(menuTargets))}>{tr("打包传输 (.tar.gz)")}</button>
+             <div className="menu-divider" role="separator" />
+             <button role="menuitem" disabled={!single || single.permissions == null} onClick={() => runMenu(() => showOperation("chmod", single))}><Shield size={14}/>{tr("文件权限…")}</button>
+           </> : <>
+          <button role="menuitem" onClick={() => runMenu(() => {refreshTree([path]); void load();})}>{tr("刷新")}</button>
           <div className="menu-divider" role="separator" />
           <button role="menuitem" disabled={!canOpen} onClick={() => runMenu(() => openEntry(single!))}>{tr("打开")}</button>
           <button role="menuitem" disabled={!canEdit} aria-expanded={menu.section === "open"} onClick={() => setMenu({ ...menu, section: menu.section === "open" ? null : "open" })}>{tr("打开方式")}<ChevronRight size={13} /></button>
@@ -1086,6 +1151,7 @@ export function FilePanel({
           <button role="menuitem" className="menu-danger" disabled={!single?.isDir || single.isSymlink} onClick={() => runMenu(() => void recursiveRemove(single!))}>{tr("递归删除目录…")}</button>
           <div className="menu-divider" role="separator" />
           <button role="menuitem" disabled={!single || single.isSymlink} onClick={() => runMenu(() => showOperation("chmod", single))}>{tr("文件权限…")}</button>
+          </>}
         </div>, document.body)}
       {active && sudoDialog && sudoDialog.ownerId === normalRemote?.id && (
         <Modal title={tr("sudo 密码授权")}
@@ -1172,7 +1238,8 @@ export function FilePanel({
               operation.kind
             ]
           }
-          onClose={() => setOperation(null)}
+          subtitle={operation.entry?.path ?? operation.directory ?? path}
+          onClose={() => { if (!working) setOperation(null); }}
           footer={
             <>
               <button
