@@ -696,7 +696,9 @@ impl NativeWorkspaces {
         }
         if matches!(
             command,
-            "native_clipboard_read_text" | "native_clipboard_write_text" | "workspace_native_cursor"
+            "native_clipboard_read_text"
+                | "native_clipboard_write_text"
+                | "workspace_native_cursor"
         ) {
             // Only registered visible session renderers may use the local clipboard
             // or mirror a cursor to their underlying workspace shell.
@@ -1769,8 +1771,12 @@ pub fn workspace_native_cursor(
     )
     .map_err(native_error)?;
     if let Some(primary) = primary {
-        app.emit_to(EventTarget::webview(primary), "workspace-native-cursor", payload)
-            .map_err(native_error)?;
+        app.emit_to(
+            EventTarget::webview(primary),
+            "workspace-native-cursor",
+            payload,
+        )
+        .map_err(native_error)?;
     }
     Ok(true)
 }
@@ -2136,7 +2142,14 @@ mod tests {
 
     #[test]
     fn cursor_mirror_accepts_only_standard_css_keywords() {
-        for cursor in ["pointer", "text", "auto", "default", "col-resize", "not-allowed"] {
+        for cursor in [
+            "pointer",
+            "text",
+            "auto",
+            "default",
+            "col-resize",
+            "not-allowed",
+        ] {
             assert!(allowed_cursor(cursor));
         }
         for cursor in [
