@@ -10,6 +10,7 @@ import { FilePanel } from "./FilePanel";
 import { MonitorPanel } from "./MonitorPanel";
 import { DockerPanel, SnippetPanel, TransferPanel, TunnelPanel } from "./OperationsPanels";
 import { ResizeHandle, clampWidth } from "./ResizeHandle";
+import { useNativeCursorMirror, useNativeCursorReporter } from "./nativeCursor";
 import { ErrorBox, IconButton, Busy } from "./ui";
 import { hasDirtyDrafts, subscribeDirtyDrafts } from "./drafts";
 import { defaultWorkspace, defaultSettings, transferColumnMinimums, type AppSettings, type Workspace, type Session, type TerminalEvent, type Notify } from "./types";
@@ -47,6 +48,9 @@ export function NativeShellViewport({ snapshot, windowId, onSelect, onClose, onN
 }) {
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const cursorSecondary = snapshot.split && snapshot.split !== "none"
+    ? [...snapshot.sessions].reverse().find(session => session.id !== snapshot.activeId)?.id : undefined;
+  useNativeCursorMirror(content, !pendingId, snapshot.activeId, cursorSecondary);
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const placeholder=pendingId?connectionPanel:!snapshot.sessions.length?welcome:null;
@@ -176,6 +180,9 @@ export function NativeSessionWorkspace() {
   }, []);
   const root = useRef<HTMLDivElement>(null);
   const splitGap = useRef<HTMLDivElement>(null);
+  useNativeCursorReporter(!!context?.visible, context?.windowId,
+    context ? JSON.stringify([context.session.id, context.active, context.terminalOnly, context.secondaryId, context.split]) : undefined);
+  useNativeCursorMirror(splitGap, !!context?.active && !!context.visible && context.split !== "none", context?.secondaryId);
   const [width, setWidth] = useState(()=>Math.max(1,window.innerWidth));
   useLayoutEffect(() => {
     const node = root.current;

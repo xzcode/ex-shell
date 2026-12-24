@@ -1353,6 +1353,7 @@ pub fn run() {
         workspace_windows::workspace_native_activate,
         workspace_windows::workspace_native_move,
         workspace_windows::workspace_native_context,
+        workspace_windows::workspace_native_cursor,
         workspace_windows::workspace_native_subscribe,
         workspace_windows::workspace_native_ready,
         workspace_windows::workspace_native_failure,
