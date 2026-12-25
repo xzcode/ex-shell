@@ -9,6 +9,11 @@ on:
       - 'apps/desktop/src/**'
       - 'apps/desktop/src-tauri/**'
       - '.github/workflows/native-workbench-integration.yml'
+  pull_request:
+    paths:
+      - 'apps/desktop/src/nativeCursor.ts'
+      - 'apps/desktop/src/NativeWorkbench.tsx'
+      - 'apps/desktop/src-tauri/src/workspace_windows.rs'
   workflow_dispatch:
 permissions:
   contents: read

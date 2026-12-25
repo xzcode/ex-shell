@@ -14,8 +14,8 @@ use std::{
 use tauri::{
     ipc::{Channel, InvokeBody},
     webview::WebviewBuilder,
-    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, State,
-    Webview, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, PhysicalPosition,
+    PhysicalSize, Rect, State, Webview, WebviewUrl, WebviewWindowBuilder,
 };
 
 const MAIN: &str = "main";
@@ -225,6 +225,30 @@ impl Group {
             width,
             height,
         })
+    }
+    // Coordinates are local to the sender. A hidden view, a blocked
+    // workspace, or the primary under its secondary cannot own the cursor.
+    fn cursor_source_allowed(&self, id: &str, x: f64, y: f64) -> bool {
+        let Some(area) = self.view_area(id) else {
+            return false;
+        };
+        if !x.is_finite()
+            || !y.is_finite()
+            || x < 0.0
+            || y < 0.0
+            || x >= area.width
+            || y >= area.height
+        {
+            return false;
+        }
+        if self.active.as_deref() == Some(id) {
+            if let Some(secondary) = self.secondary().and_then(|id| self.view_area(id)) {
+                if secondary.contains(area.x + x, area.y + y) {
+                    return false;
+                }
+            }
+        }
+        true
     }
     fn remove(&mut self, id: &str) {
         self.reconnect_requests.remove(id);
@@ -672,9 +696,12 @@ impl NativeWorkspaces {
         }
         if matches!(
             command,
-            "native_clipboard_read_text" | "native_clipboard_write_text"
+            "native_clipboard_read_text"
+                | "native_clipboard_write_text"
+                | "workspace_native_cursor"
         ) {
-            // Only registered visible session renderers may use the local clipboard.
+            // Only registered visible session renderers may use the local clipboard
+            // or mirror a cursor to their underlying workspace shell.
             return r
                 .groups
                 .get(&route.window)
@@ -1650,6 +1677,110 @@ pub async fn workspace_native_split_geometry(
     coordinator.apply(&app, &owner)
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CursorMirror {
+    source_id: String,
+    cursor: String,
+}
+
+fn allowed_cursor(cursor: &str) -> bool {
+    matches!(
+        cursor,
+        "auto"
+            | "default"
+            | "pointer"
+            | "text"
+            | "vertical-text"
+            | "not-allowed"
+            | "wait"
+            | "progress"
+            | "crosshair"
+            | "move"
+            | "grab"
+            | "grabbing"
+            | "col-resize"
+            | "row-resize"
+            | "ew-resize"
+            | "ns-resize"
+            | "nesw-resize"
+            | "nwse-resize"
+            | "e-resize"
+            | "w-resize"
+            | "n-resize"
+            | "s-resize"
+            | "ne-resize"
+            | "nw-resize"
+            | "se-resize"
+            | "sw-resize"
+            | "all-scroll"
+            | "help"
+            | "context-menu"
+            | "cell"
+            | "copy"
+            | "alias"
+            | "no-drop"
+            | "zoom-in"
+            | "zoom-out"
+    )
+}
+
+/// Work around overlapping WKWebViews competing for NSCursor (wry#1763).
+/// A renderer can mirror only a standard CSS cursor to its own underlay.
+#[tauri::command]
+pub fn workspace_native_cursor(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    window_id: String,
+    cursor: String,
+    x: f64,
+    y: f64,
+) -> Result<bool> {
+    if !cfg!(target_os = "macos") || !allowed_cursor(&cursor) {
+        return Ok(false);
+    }
+    let (owner, primary, payload) = {
+        let r = state.workbenches.lock()?;
+        let Some((id, route)) = NativeWorkspaces::session_for_view(&r, webview.label()) else {
+            return Ok(false);
+        };
+        let Some(group) = r.groups.get(&route.window) else {
+            return Ok(false);
+        };
+        if route.window != window_id || !group.cursor_source_allowed(id, x, y) {
+            return Ok(false);
+        }
+        (
+            route.window.clone(),
+            if group.secondary() == Some(id) {
+                group.active.as_deref().map(view_label)
+            } else {
+                None
+            },
+            CursorMirror {
+                source_id: id.to_owned(),
+                cursor,
+            },
+        )
+    };
+    app.emit_to(
+        EventTarget::webview(owner),
+        "workspace-native-cursor",
+        payload.clone(),
+    )
+    .map_err(native_error)?;
+    if let Some(primary) = primary {
+        app.emit_to(
+            EventTarget::webview(primary),
+            "workspace-native-cursor",
+            payload,
+        )
+        .map_err(native_error)?;
+    }
+    Ok(true)
+}
+
 #[tauri::command]
 pub fn workspace_native_request_reconnect(
     webview: Webview,
@@ -1943,6 +2074,13 @@ mod tests {
         ));
         assert!(!state.authorize("main", "workspace_native_ready", &args("a", true)));
         assert!(!state.authorize("main", "terminal_ack", &args("a", true)));
+        // A renderer cannot drive the shell cursor without a visible area.
+        assert!(!state.authorize("main", "workspace_native_cursor", &args("a", true)));
+        assert!(!state.authorize(
+            "workspace-view-a",
+            "workspace_native_cursor",
+            &args("a", true)
+        ));
         assert!(state.authorize("main", "session_close", &args("a", true)));
         assert!(!state.authorize("unregistered-window", "session_close", &args("a", true)));
     }
@@ -1985,14 +2123,43 @@ mod tests {
             (area.x, area.y, area.width, area.height),
             (610.0, 80.0, 300.0, 400.0)
         );
+        assert!(group.cursor_source_allowed("a", 10.0, 10.0));
+        assert!(!group.cursor_source_allowed("a", 650.0, 10.0));
+        assert!(group.cursor_source_allowed("b", 10.0, 10.0));
+        assert!(!group.cursor_source_allowed("b", 300.0, 10.0));
+        assert!(!group.cursor_source_allowed("b", f64::NAN, 0.0));
+        assert!(!group.cursor_source_allowed("missing", 0.0, 0.0));
         group.layout.as_mut().unwrap().blocked = true;
         assert!(group.view_area("a").is_none() && group.view_area("b").is_none());
+        assert!(!group.cursor_source_allowed("a", 10.0, 10.0));
         group.layout.as_mut().unwrap().blocked = false;
         group.set_active("b".into());
         assert!(group.view_area("a").is_none());
         assert!(group.view_area("b").is_some());
         group.remove("a");
         assert!(group.secondary().is_none());
+    }
+
+    #[test]
+    fn cursor_mirror_accepts_only_standard_css_keywords() {
+        for cursor in [
+            "pointer",
+            "text",
+            "auto",
+            "default",
+            "col-resize",
+            "not-allowed",
+        ] {
+            assert!(allowed_cursor(cursor));
+        }
+        for cursor in [
+            "none",
+            "url(https://example.test/cursor), auto",
+            "pointer; color:red",
+            "",
+        ] {
+            assert!(!allowed_cursor(cursor));
+        }
     }
 
     #[test]
